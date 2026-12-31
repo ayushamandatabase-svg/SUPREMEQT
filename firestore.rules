@@ -1,0 +1,499 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerified() && request.auth.token.email == 'ayushamandatabase@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isAuthorized() {
+      return isBootstrappedOwner() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidCategory(data) {
+      return data.keys().hasAll([
+          'name', 'slug', 'defaultDiscountPercent', 'sortOrder', 'isActive',
+          'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'slug', 'defaultDiscountPercent', 'sortOrder', 'isActive',
+          'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidNonEmptyString(data.name, 80) &&
+        isValidNonEmptyString(data.slug, 90) &&
+        data.slug.matches('^[a-z0-9\\-]+$') &&
+        isNonNegativeNumber(data.defaultDiscountPercent) &&
+        data.defaultDiscountPercent <= 100 &&
+        (data.sortOrder is int || data.sortOrder is float) &&
+        data.isActive is bool &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'name', 'normalizedName', 'categoryId', 'categoryName', 'size',
+          'brand', 'code', 'mrp', 'purchaseRate', 'sellingRate', 'unit',
+          'imageId', 'imageUrl', 'isActive', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'normalizedName', 'categoryId', 'categoryName', 'size',
+          'brand', 'code', 'mrp', 'purchaseRate', 'sellingRate', 'unit',
+          'imageId', 'imageUrl', 'isActive', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidNonEmptyString(data.name, 180) &&
+        isValidNonEmptyString(data.normalizedName, 200) &&
+        isValidId(data.categoryId) &&
+        isValidNonEmptyString(data.categoryName, 80) &&
+        isValidOptionalString(data.size, 80) &&
+        isValidOptionalString(data.brand, 80) &&
+        isValidOptionalString(data.code, 80) &&
+        isNonNegativeNumber(data.mrp) &&
+        isNonNegativeNumber(data.purchaseRate) &&
+        isNonNegativeNumber(data.sellingRate) &&
+        isValidNonEmptyString(data.unit, 24) &&
+        isValidOptionalString(data.imageId, 128) &&
+        isValidOptionalString(data.imageUrl, 500) &&
+        data.isActive is bool &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductImage(data) {
+      return data.keys().hasAll([
+          'productId', 'filename', 'mimeType', 'dataUrl', 'width', 'height',
+          'sizeBytes', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'filename', 'mimeType', 'dataUrl', 'width', 'height',
+          'sizeBytes', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.productId) &&
+        isValidNonEmptyString(data.filename, 180) &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string &&
+        data.dataUrl.size() >= 20 &&
+        data.dataUrl.size() <= 160000 &&
+        isNonNegativeNumber(data.width) &&
+        isNonNegativeNumber(data.height) &&
+        isNonNegativeNumber(data.sizeBytes) &&
+        data.sizeBytes <= 130000 &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductHistory(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'field', 'oldValue', 'newValue',
+          'source', 'changedBy', 'ownerId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'productName', 'field', 'oldValue', 'newValue',
+          'source', 'changedBy', 'ownerId', 'createdAt'
+        ]) &&
+        isValidId(data.productId) &&
+        isValidNonEmptyString(data.productName, 180) &&
+        isValidNonEmptyString(data.field, 40) &&
+        isValidOptionalString(data.oldValue, 200) &&
+        isValidOptionalString(data.newValue, 200) &&
+        data.source in ['manual', 'import', 'bulk_edit'] &&
+        isValidOptionalString(data.changedBy, 120) &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+          'quotationNumber', 'quotationDate', 'validity', 'reference',
+          'customerName', 'customerMobile', 'customerAddress', 'customerGstin',
+          'status', 'itemCount', 'totalQuantity', 'grossAmount',
+          'categoryDiscountTotal', 'individualDiscountTotal', 'totalDiscount',
+          'taxableAmount', 'gstApplicable', 'gstRate', 'gstInclusive', 'gstType',
+          'cgstAmount', 'sgstAmount', 'igstAmount', 'totalGstAmount', 'grandTotal',
+          'layout', 'notes', 'terms', 'categoryDiscounts', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'quotationNumber', 'quotationDate', 'validity', 'reference',
+          'customerName', 'customerMobile', 'customerAddress', 'customerGstin',
+          'status', 'itemCount', 'totalQuantity', 'grossAmount',
+          'categoryDiscountTotal', 'individualDiscountTotal', 'totalDiscount',
+          'taxableAmount', 'gstApplicable', 'gstRate', 'gstInclusive', 'gstType',
+          'cgstAmount', 'sgstAmount', 'igstAmount', 'totalGstAmount', 'grandTotal',
+          'layout', 'notes', 'terms', 'categoryDiscounts', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidNonEmptyString(data.quotationNumber, 60) &&
+        isValidNonEmptyString(data.quotationDate, 20) &&
+        isValidOptionalString(data.validity, 60) &&
+        isValidOptionalString(data.reference, 240) &&
+        isValidNonEmptyString(data.customerName, 140) &&
+        isValidOptionalString(data.customerMobile, 24) &&
+        isValidOptionalString(data.customerAddress, 320) &&
+        isValidOptionalString(data.customerGstin, 24) &&
+        data.status in ['draft', 'final'] &&
+        isNonNegativeNumber(data.itemCount) &&
+        isNonNegativeNumber(data.totalQuantity) &&
+        isNonNegativeNumber(data.grossAmount) &&
+        isNonNegativeNumber(data.categoryDiscountTotal) &&
+        isNonNegativeNumber(data.individualDiscountTotal) &&
+        isNonNegativeNumber(data.totalDiscount) &&
+        isNonNegativeNumber(data.taxableAmount) &&
+        data.gstApplicable is bool &&
+        isNonNegativeNumber(data.gstRate) &&
+        data.gstRate <= 100 &&
+        data.gstInclusive is bool &&
+        data.gstType in ['intra', 'inter'] &&
+        isNonNegativeNumber(data.cgstAmount) &&
+        isNonNegativeNumber(data.sgstAmount) &&
+        isNonNegativeNumber(data.igstAmount) &&
+        isNonNegativeNumber(data.totalGstAmount) &&
+        isNonNegativeNumber(data.grandTotal) &&
+        data.layout in ['detailed', 'simple'] &&
+        isValidOptionalString(data.notes, 600) &&
+        isValidOptionalString(data.terms, 1500) &&
+        data.categoryDiscounts is map &&
+        data.categoryDiscounts.size() <= 100 &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuotationItem(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'categoryId', 'categoryName', 'size', 'brand', 'code', 'unit',
+          'imageId', 'imageUrl', 'quantity', 'baseRate', 'categoryDiscountPercent',
+          'individualDiscountMode', 'individualDiscountValue', 'discountApplicationMode',
+          'effectiveDiscountPercent', 'discountAmountPerUnit', 'finalRate', 'grossLineTotal',
+          'categoryDiscountLineTotal', 'individualDiscountLineTotal', 'discountLineTotal',
+          'lineTotal', 'sortOrder', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'productName', 'categoryId', 'categoryName', 'size', 'brand', 'code', 'unit',
+          'imageId', 'imageUrl', 'quantity', 'baseRate', 'categoryDiscountPercent',
+          'individualDiscountMode', 'individualDiscountValue', 'discountApplicationMode',
+          'effectiveDiscountPercent', 'discountAmountPerUnit', 'finalRate', 'grossLineTotal',
+          'categoryDiscountLineTotal', 'individualDiscountLineTotal', 'discountLineTotal',
+          'lineTotal', 'sortOrder', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidNonEmptyString(data.productId, 128) &&
+        isValidNonEmptyString(data.productName, 180) &&
+        isValidNonEmptyString(data.categoryId, 128) &&
+        isValidNonEmptyString(data.categoryName, 80) &&
+        isValidOptionalString(data.size, 80) &&
+        isValidOptionalString(data.brand, 80) &&
+        isValidOptionalString(data.code, 80) &&
+        isValidNonEmptyString(data.unit, 24) &&
+        isValidOptionalString(data.imageId, 128) &&
+        isValidOptionalString(data.imageUrl, 500) &&
+        isNonNegativeNumber(data.quantity) &&
+        isNonNegativeNumber(data.baseRate) &&
+        isNonNegativeNumber(data.categoryDiscountPercent) &&
+        data.categoryDiscountPercent <= 100 &&
+        data.individualDiscountMode in ['none', 'percent', 'amount'] &&
+        isNonNegativeNumber(data.individualDiscountValue) &&
+        data.discountApplicationMode in ['category_only', 'replace', 'additional'] &&
+        isNonNegativeNumber(data.effectiveDiscountPercent) &&
+        data.effectiveDiscountPercent <= 100 &&
+        isNonNegativeNumber(data.discountAmountPerUnit) &&
+        isNonNegativeNumber(data.finalRate) &&
+        isNonNegativeNumber(data.grossLineTotal) &&
+        isNonNegativeNumber(data.categoryDiscountLineTotal) &&
+        isNonNegativeNumber(data.individualDiscountLineTotal) &&
+        isNonNegativeNumber(data.discountLineTotal) &&
+        isNonNegativeNumber(data.lineTotal) &&
+        (data.sortOrder is int || data.sortOrder is float) &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'businessName', 'addressLine1', 'addressLine2', 'phoneNumbers', 'email', 'gstin',
+          'stateName', 'stateCode', 'quotePrefix', 'nextQuoteSeq', 'defaultValidity',
+          'defaultTerms', 'bankDetails', 'logoDataUrl', 'ownerId', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'businessName', 'addressLine1', 'addressLine2', 'phoneNumbers', 'email', 'gstin',
+          'stateName', 'stateCode', 'quotePrefix', 'nextQuoteSeq', 'defaultValidity',
+          'defaultTerms', 'bankDetails', 'logoDataUrl', 'ownerId', 'updatedAt'
+        ]) &&
+        isValidNonEmptyString(data.businessName, 120) &&
+        isValidOptionalString(data.addressLine1, 160) &&
+        isValidOptionalString(data.addressLine2, 160) &&
+        data.phoneNumbers is list &&
+        data.phoneNumbers.size() <= 5 &&
+        (data.phoneNumbers.size() == 0 || data.phoneNumbers[0] is string) &&
+        isValidOptionalString(data.email, 120) &&
+        isValidOptionalString(data.gstin, 24) &&
+        isValidOptionalString(data.stateName, 80) &&
+        isValidOptionalString(data.stateCode, 10) &&
+        isValidNonEmptyString(data.quotePrefix, 24) &&
+        isNonNegativeNumber(data.nextQuoteSeq) &&
+        isValidOptionalString(data.defaultValidity, 60) &&
+        isValidOptionalString(data.defaultTerms, 1500) &&
+        isValidOptionalString(data.bankDetails, 600) &&
+        isValidOptionalString(data.logoDataUrl, 120000) &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidImportLog(data) {
+      return data.keys().hasAll([
+          'fileName', 'fileType', 'totalRows', 'addedCount', 'updatedCount',
+          'skippedCount', 'errorCount', 'summary', 'ownerId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fileName', 'fileType', 'totalRows', 'addedCount', 'updatedCount',
+          'skippedCount', 'errorCount', 'summary', 'ownerId', 'createdAt'
+        ]) &&
+        isValidNonEmptyString(data.fileName, 180) &&
+        data.fileType in ['pdf', 'xlsx', 'xls', 'csv', 'image'] &&
+        isNonNegativeNumber(data.totalRows) &&
+        isNonNegativeNumber(data.addedCount) &&
+        isNonNegativeNumber(data.updatedCount) &&
+        isNonNegativeNumber(data.skippedCount) &&
+        isNonNegativeNumber(data.errorCount) &&
+        isValidOptionalString(data.summary, 600) &&
+        isValidNonEmptyString(data.ownerId, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'role', 'addedBy', 'createdAt']) &&
+        isValidNonEmptyString(data.email, 160) &&
+        isValidOptionalString(data.displayName, 120) &&
+        data.role in ['admin', 'staff'] &&
+        isValidNonEmptyString(data.addedBy, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(categoryId) && isValidCategory(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAuthorized();
+      allow update: if isValidId(categoryId) && isValidCategory(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'defaultDiscountPercent', 'sortOrder', 'isActive', 'updatedAt'
+        ]) &&
+        isAuthorized();
+      allow delete: if isValidId(categoryId) && isAuthorized();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAuthorized() &&
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
+      allow update: if isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'normalizedName', 'categoryId', 'categoryName', 'size', 'brand',
+          'code', 'mrp', 'purchaseRate', 'sellingRate', 'unit', 'imageId',
+          'imageUrl', 'isActive', 'updatedAt'
+        ]) &&
+        isAuthorized();
+      allow delete: if isValidId(productId) && isAuthorized();
+    }
+
+    match /product_images/{imageId} {
+      allow get: if isValidId(imageId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(imageId) && isValidProductImage(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAuthorized();
+      allow update: if isValidId(imageId) && isValidProductImage(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'productId', 'filename', 'mimeType', 'dataUrl', 'width', 'height', 'sizeBytes', 'updatedAt'
+        ]) &&
+        isAuthorized();
+      allow delete: if isValidId(imageId) && isAuthorized();
+    }
+
+    match /product_history/{historyId} {
+      allow get: if isValidId(historyId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(historyId) && isValidProductHistory(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isAuthorized();
+      allow update, delete: if false;
+    }
+
+    match /quotations/{quotationId} {
+      allow get: if isValidId(quotationId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(quotationId) && isValidQuotation(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAuthorized();
+      allow update: if isValidId(quotationId) && isValidQuotation(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'quotationNumber', 'quotationDate', 'validity', 'reference',
+          'customerName', 'customerMobile', 'customerAddress', 'customerGstin',
+          'status', 'itemCount', 'totalQuantity', 'grossAmount',
+          'categoryDiscountTotal', 'individualDiscountTotal', 'totalDiscount',
+          'taxableAmount', 'gstApplicable', 'gstRate', 'gstInclusive', 'gstType',
+          'cgstAmount', 'sgstAmount', 'igstAmount', 'totalGstAmount', 'grandTotal',
+          'layout', 'notes', 'terms', 'categoryDiscounts', 'updatedAt'
+        ]) &&
+        isAuthorized();
+      allow delete: if isValidId(quotationId) && isAuthorized();
+
+      match /items/{itemId} {
+        allow get: if isValidId(quotationId) && isValidId(itemId) && isAuthorized();
+        allow list: if isValidId(quotationId) && isAuthorized();
+        allow create: if isValidId(quotationId) && isValidId(itemId) &&
+          isValidQuotationItem(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAuthorized() &&
+          exists(/databases/$(database)/documents/quotations/$(quotationId));
+        allow update: if isValidId(quotationId) && isValidId(itemId) &&
+          isValidQuotationItem(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'productId', 'productName', 'categoryId', 'categoryName', 'size', 'brand', 'code', 'unit',
+            'imageId', 'imageUrl', 'quantity', 'baseRate', 'categoryDiscountPercent',
+            'individualDiscountMode', 'individualDiscountValue', 'discountApplicationMode',
+            'effectiveDiscountPercent', 'discountAmountPerUnit', 'finalRate', 'grossLineTotal',
+            'categoryDiscountLineTotal', 'individualDiscountLineTotal', 'discountLineTotal',
+            'lineTotal', 'sortOrder', 'updatedAt'
+          ]) &&
+          isAuthorized();
+        allow delete: if isValidId(quotationId) && isValidId(itemId) && isAuthorized();
+      }
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'businessName', 'addressLine1', 'addressLine2', 'phoneNumbers', 'email', 'gstin',
+            'stateName', 'stateCode', 'quotePrefix', 'nextQuoteSeq', 'defaultValidity',
+            'defaultTerms', 'bankDetails', 'logoDataUrl', 'updatedAt'
+          ])) ||
+          (isAuthorized() && incoming().diff(existing()).affectedKeys().hasOnly(['nextQuoteSeq', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /import_logs/{logId} {
+      allow get: if isValidId(logId) && isAuthorized();
+      allow list: if isAuthorized();
+      allow create: if isValidId(logId) && isValidImportLog(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isAuthorized();
+      allow update, delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isBootstrappedOwner() || (isVerified() && request.auth.uid == uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdminUser(incoming()) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(uid) && isValidAdminUser(incoming()) &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role']) &&
+        isAdmin();
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+  }
+}

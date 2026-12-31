@@ -1,0 +1,6 @@
+{
+  "name": "M D Sales Corporation — Catalogue & Quotation",
+  "description": "Mobile-first product catalogue, PDF/Excel price list extractor, ZIP image matcher, and smart GST quotation generator for M D SALES CORPORATION, Khurja.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

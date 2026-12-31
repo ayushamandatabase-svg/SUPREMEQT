@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "Category": {
+      "title": "Category",
+      "description": "Product category with default discount percentage and display ordering.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 90, "pattern": "^[a-z0-9\\-]+$" },
+        "defaultDiscountPercent": { "type": "number" },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "defaultDiscountPercent", "sortOrder", "isActive", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Individual product record in the M D Sales Corporation catalogue.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "normalizedName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "size": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "code": { "type": "string", "maxLength": 80 },
+        "mrp": { "type": "number" },
+        "purchaseRate": { "type": "number" },
+        "sellingRate": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "imageId": { "type": "string", "maxLength": 128 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "isActive": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "normalizedName", "categoryId", "categoryName", "size", "brand", "code", "mrp", "purchaseRate", "sellingRate", "unit", "imageId", "imageUrl", "isActive", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Compressed thumbnail image stored separately from product documents for fast mobile catalogue loading.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 20, "maxLength": 160000 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "filename", "mimeType", "dataUrl", "width", "height", "sizeBytes", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ProductHistory": {
+      "title": "ProductHistory",
+      "description": "Audit log of product rate and attribute changes.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "field": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "oldValue": { "type": "string", "maxLength": 200 },
+        "newValue": { "type": "string", "maxLength": 200 },
+        "source": { "type": "string", "enum": ["manual", "import", "bulk_edit"] },
+        "changedBy": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "field", "oldValue", "newValue", "source", "changedBy", "ownerId", "createdAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Saved customer quotation header containing totals, GST selection, and metadata.",
+      "type": "object",
+      "properties": {
+        "quotationNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "quotationDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "validity": { "type": "string", "maxLength": 60 },
+        "reference": { "type": "string", "maxLength": 240 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "customerMobile": { "type": "string", "maxLength": 24 },
+        "customerAddress": { "type": "string", "maxLength": 320 },
+        "customerGstin": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["draft", "final"] },
+        "itemCount": { "type": "number" },
+        "totalQuantity": { "type": "number" },
+        "grossAmount": { "type": "number" },
+        "categoryDiscountTotal": { "type": "number" },
+        "individualDiscountTotal": { "type": "number" },
+        "totalDiscount": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "gstApplicable": { "type": "boolean" },
+        "gstRate": { "type": "number" },
+        "gstInclusive": { "type": "boolean" },
+        "gstType": { "type": "string", "enum": ["intra", "inter"] },
+        "cgstAmount": { "type": "number" },
+        "sgstAmount": { "type": "number" },
+        "igstAmount": { "type": "number" },
+        "totalGstAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "layout": { "type": "string", "enum": ["detailed", "simple"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "terms": { "type": "string", "maxLength": 1500 },
+        "categoryDiscounts": { "type": "object" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "quotationNumber", "quotationDate", "validity", "reference",
+        "customerName", "customerMobile", "customerAddress", "customerGstin",
+        "status", "itemCount", "totalQuantity", "grossAmount",
+        "categoryDiscountTotal", "individualDiscountTotal", "totalDiscount",
+        "taxableAmount", "gstApplicable", "gstRate", "gstInclusive", "gstType",
+        "cgstAmount", "sgstAmount", "igstAmount", "totalGstAmount", "grandTotal",
+        "layout", "notes", "terms", "categoryDiscounts", "ownerId", "createdAt", "updatedAt"
+      ]
+    },
+    "QuotationItem": {
+      "title": "QuotationItem",
+      "description": "Immutable rate-snapshot line item stored in the quotation items subcollection.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "size": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "code": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "imageId": { "type": "string", "maxLength": 128 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "quantity": { "type": "number" },
+        "baseRate": { "type": "number" },
+        "categoryDiscountPercent": { "type": "number" },
+        "individualDiscountMode": { "type": "string", "enum": ["none", "percent", "amount"] },
+        "individualDiscountValue": { "type": "number" },
+        "discountApplicationMode": { "type": "string", "enum": ["category_only", "replace", "additional"] },
+        "effectiveDiscountPercent": { "type": "number" },
+        "discountAmountPerUnit": { "type": "number" },
+        "finalRate": { "type": "number" },
+        "grossLineTotal": { "type": "number" },
+        "categoryDiscountLineTotal": { "type": "number" },
+        "individualDiscountLineTotal": { "type": "number" },
+        "discountLineTotal": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "sortOrder": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "productId", "productName", "categoryId", "categoryName", "size", "brand", "code", "unit",
+        "imageId", "imageUrl", "quantity", "baseRate", "categoryDiscountPercent",
+        "individualDiscountMode", "individualDiscountValue", "discountApplicationMode",
+        "effectiveDiscountPercent", "discountAmountPerUnit", "finalRate", "grossLineTotal",
+        "categoryDiscountLineTotal", "individualDiscountLineTotal", "discountLineTotal",
+        "lineTotal", "sortOrder", "ownerId", "createdAt", "updatedAt"
+      ]
+    },
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Business identity, quotation numbering, contact numbers, and default terms.",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "addressLine1": { "type": "string", "maxLength": 160 },
+        "addressLine2": { "type": "string", "maxLength": 160 },
+        "phoneNumbers": { "type": "array" },
+        "email": { "type": "string", "maxLength": 120 },
+        "gstin": { "type": "string", "maxLength": 24 },
+        "stateName": { "type": "string", "maxLength": 80 },
+        "stateCode": { "type": "string", "maxLength": 10 },
+        "quotePrefix": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "nextQuoteSeq": { "type": "number" },
+        "defaultValidity": { "type": "string", "maxLength": 60 },
+        "defaultTerms": { "type": "string", "maxLength": 1500 },
+        "bankDetails": { "type": "string", "maxLength": 600 },
+        "logoDataUrl": { "type": "string", "maxLength": 120000 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "businessName", "addressLine1", "addressLine2", "phoneNumbers", "email", "gstin",
+        "stateName", "stateCode", "quotePrefix", "nextQuoteSeq", "defaultValidity",
+        "defaultTerms", "bankDetails", "logoDataUrl", "ownerId", "updatedAt"
+      ]
+    },
+    "ImportLog": {
+      "title": "ImportLog",
+      "description": "Summary report of a bulk price list import.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "fileType": { "type": "string", "enum": ["pdf", "xlsx", "xls", "csv", "image"] },
+        "totalRows": { "type": "number" },
+        "addedCount": { "type": "number" },
+        "updatedCount": { "type": "number" },
+        "skippedCount": { "type": "number" },
+        "errorCount": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 600 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "fileType", "totalRows", "addedCount", "updatedCount", "skippedCount", "errorCount", "summary", "ownerId", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin or staff account allowed to access M D Sales Corporation data.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product catalogue records."
+    },
+    "/product_images/{imageId}": {
+      "schema": { "$ref": "#/entities/ProductImage" },
+      "description": "Compressed product images stored separately from product documents."
+    },
+    "/product_history/{historyId}": {
+      "schema": { "$ref": "#/entities/ProductHistory" },
+      "description": "Audit log for product rate and metadata updates."
+    },
+    "/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Customer quotation headers and totals."
+    },
+    "/quotations/{quotationId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/QuotationItem" },
+      "description": "Line item snapshots belonging to a quotation."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Business settings document (business)."
+    },
+    "/import_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ImportLog" },
+      "description": "Price list import reports."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin and staff users."
+    }
+  }
+}
