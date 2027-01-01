@@ -55,19 +55,19 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     return (
-      <div className="min-h-screen bg-[#FAF8F8] flex items-center justify-center p-5">
-        <div className="max-w-md w-full bg-white border border-[#E5DFE0] rounded-2xl p-6 text-center shadow-sm">
-          <div className="w-12 h-12 rounded-xl bg-[#F8E8EC] text-[#6B1228] flex items-center justify-center mx-auto mb-4">
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-white border border-surface-border rounded-2xl p-6 text-center shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-brand-soft text-brand flex items-center justify-center mx-auto mb-4">
             <AlertTriangle className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-bold text-[#1D1618] mb-2">
+          <h2 className="text-xl font-bold text-ink mb-2">
             {this.state.isQuota
               ? 'Database Quota Reached'
               : this.state.isPermission
                 ? 'Access Permission Needed'
                 : 'Something Went Wrong'}
           </h2>
-          <p className="text-sm text-[#584E51] leading-relaxed mb-5 break-words">
+          <p className="text-sm text-ink-secondary leading-relaxed mb-5 break-words">
             {this.state.isQuota
               ? 'Free daily Firestore usage quota has been reached. Quota resets daily at midnight Pacific.'
               : this.state.message}
@@ -75,7 +75,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <button
             type="button"
             onClick={this.handleReload}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#6B1228] text-white text-sm font-semibold hover:bg-[#520D1F] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition-colors cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
             Reload App

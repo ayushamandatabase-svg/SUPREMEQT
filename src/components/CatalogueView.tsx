@@ -11,10 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { formatINRCompact } from '../lib/calculations';
+import { WORKSPACE_META } from '../lib/constants';
+import { searchProducts } from '../lib/searchUtils';
 import { ProductThumb } from './ui/ProductThumb';
-import type { Category, Product, ProductImage } from '../types';
+import type { BrandWorkspace, Category, Product, ProductImage } from '../types';
 
 export function CatalogueView({
+  workspace,
   categories,
   products,
   imagesById,
@@ -26,6 +29,7 @@ export function CatalogueView({
   onGoToQuotation,
   onNavigateUpload,
 }: {
+  workspace: BrandWorkspace;
   categories: Category[];
   products: Product[];
   imagesById: Record<string, ProductImage>;
@@ -37,6 +41,7 @@ export function CatalogueView({
   onGoToQuotation: () => void;
   onNavigateUpload: () => void;
 }) {
+  const wsMeta = WORKSPACE_META[workspace];
   const [search, setSearch] = useState('');
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [brandFilter, setBrandFilter] = useState<string>('all');
@@ -57,19 +62,12 @@ export function CatalogueView({
   }, [activeProducts]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return activeProducts.filter((p) => {
+    const scoped = activeProducts.filter((p) => {
       if (activeCategoryId !== 'all' && p.categoryId !== activeCategoryId) return false;
       if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.size.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q)
-      );
+      return true;
     });
+    return searchProducts(scoped, search);
   }, [activeProducts, activeCategoryId, brandFilter, search]);
 
   const grouped = useMemo(() => {
@@ -109,11 +107,22 @@ export function CatalogueView({
   return (
     <div className="space-y-4 pb-24">
       {/* Header & Search */}
-      <div className="bg-white border border-[#E5DFE0] rounded-2xl p-4 space-y-3">
+      <div className="bg-white border border-surface-border rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold text-[#1D1618]">Product Catalogue</h1>
-            <p className="text-xs text-[#7C7073] tabular-nums">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold text-ink">{wsMeta.catalogueTitle}</h1>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  workspace === 'apollo'
+                    ? 'bg-[#E8F1FA] text-[#0F3D6E]'
+                    : 'bg-brand-soft text-brand'
+                }`}
+              >
+                {wsMeta.name}
+              </span>
+            </div>
+            <p className="text-xs text-ink-muted tabular-nums">
               {filtered.length} of {activeProducts.length} active products
             </p>
           </div>
@@ -123,22 +132,22 @@ export function CatalogueView({
               onClick={onToggleAskDiscount}
               className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                 askDiscountOnSelect
-                  ? 'bg-[#FDF5F7] border-[#6B1228] text-[#6B1228]'
-                  : 'bg-[#FAF8F8] border-[#E5DFE0] text-[#584E51]'
+                  ? 'bg-brand-tint border-brand text-brand'
+                  : 'bg-canvas border-surface-border text-ink-secondary'
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`w-2 h-2 rounded-full ${askDiscountOnSelect ? 'bg-[#6B1228]' : 'bg-[#B7ACAF]'}`}
+                className={`w-2 h-2 rounded-full ${askDiscountOnSelect ? 'bg-brand' : 'bg-dot-muted'}`}
               />
               Discount Popup: {askDiscountOnSelect ? 'On' : 'Off'}
             </button>
-            <div className="hidden md:flex items-center gap-1 p-1 bg-[#F2EFEF] rounded-xl">
+            <div className="hidden md:flex items-center gap-1 p-1 bg-surface-muted rounded-xl">
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}
                 className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                  viewMode === 'cards' ? 'bg-white text-[#1D1618] shadow-sm' : 'text-[#584E51]'
+                  viewMode === 'cards' ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -148,7 +157,7 @@ export function CatalogueView({
                 type="button"
                 onClick={() => setViewMode('table')}
                 className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                  viewMode === 'table' ? 'bg-white text-[#1D1618] shadow-sm' : 'text-[#584E51]'
+                  viewMode === 'table' ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary'
                 }`}
               >
                 <List className="w-3.5 h-3.5" />
@@ -160,20 +169,20 @@ export function CatalogueView({
 
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#7C7073] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by product name, size, brand, or code..."
-              className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm text-[#1D1618] placeholder:text-[#7C7073] focus:outline-none focus:ring-2 focus:ring-[#6B1228]/25 focus:border-[#6B1228]"
+              placeholder="Search any order (e.g. 25 elbow, cpvc 1 inch, code)..."
+              className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-surface-border bg-canvas text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
             />
             {search && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#7C7073] hover:text-[#1D1618] cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-ink-muted hover:text-ink cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -184,7 +193,7 @@ export function CatalogueView({
               value={brandFilter}
               onChange={(e) => setBrandFilter(e.target.value)}
               aria-label="Filter by brand"
-              className="min-h-[46px] px-3.5 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm text-[#1D1618] focus:outline-none focus:border-[#6B1228]"
+              className="min-h-[46px] px-3.5 rounded-xl border border-surface-border bg-canvas text-sm text-ink focus:outline-none focus:border-brand"
             >
               <option value="all">All Brands</option>
               {brands.map((b) => (
@@ -203,8 +212,8 @@ export function CatalogueView({
             onClick={() => setActiveCategoryId('all')}
             className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               activeCategoryId === 'all'
-                ? 'bg-[#6B1228] text-white'
-                : 'bg-[#F2EFEF] text-[#584E51] hover:bg-[#E8E2E3]'
+                ? 'bg-brand text-white'
+                : 'bg-surface-muted text-ink-secondary hover:bg-surface-alt'
             }`}
           >
             All ({activeProducts.length})
@@ -218,8 +227,8 @@ export function CatalogueView({
                 onClick={() => setActiveCategoryId(cat.id)}
                 className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   activeCategoryId === cat.id
-                    ? 'bg-[#6B1228] text-white'
-                    : 'bg-[#F2EFEF] text-[#584E51] hover:bg-[#E8E2E3]'
+                    ? 'bg-brand text-white'
+                    : 'bg-surface-muted text-ink-secondary hover:bg-surface-alt'
                 }`}
               >
                 {cat.name} ({count})
@@ -231,23 +240,23 @@ export function CatalogueView({
 
       {/* Empty State */}
       {activeProducts.length === 0 ? (
-        <div className="bg-white border border-[#E5DFE0] rounded-2xl p-8 text-center">
-          <h2 className="text-lg font-bold text-[#1D1618] mb-1.5">Your catalogue is empty</h2>
-          <p className="text-sm text-[#584E51] max-w-md mx-auto mb-5">
+        <div className="bg-white border border-surface-border rounded-2xl p-8 text-center">
+          <h2 className="text-lg font-bold text-ink mb-1.5">Your catalogue is empty</h2>
+          <p className="text-sm text-ink-secondary max-w-md mx-auto mb-5">
             Upload a PDF, Excel, or CSV price list to populate hundreds of products automatically, or add items manually from Manage Products.
           </p>
           <button
             type="button"
             onClick={onNavigateUpload}
-            className="min-h-[46px] px-5 rounded-xl bg-[#6B1228] text-white text-sm font-semibold hover:bg-[#520D1F] cursor-pointer"
+            className="min-h-[46px] px-5 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark cursor-pointer"
           >
             Upload Price List
           </button>
         </div>
       ) : grouped.length === 0 ? (
-        <div className="bg-white border border-[#E5DFE0] rounded-2xl p-8 text-center">
-          <h2 className="text-base font-bold text-[#1D1618] mb-1">No matching products</h2>
-          <p className="text-xs text-[#7C7073] mb-4">Try a different name, size, brand, or clear your filters.</p>
+        <div className="bg-white border border-surface-border rounded-2xl p-8 text-center">
+          <h2 className="text-base font-bold text-ink mb-1">No matching products</h2>
+          <p className="text-xs text-ink-muted mb-4">Try a different name, size, brand, or clear your filters.</p>
           <button
             type="button"
             onClick={() => {
@@ -255,7 +264,7 @@ export function CatalogueView({
               setActiveCategoryId('all');
               setBrandFilter('all');
             }}
-            className="min-h-[40px] px-4 rounded-xl border border-[#E5DFE0] text-sm font-semibold text-[#1D1618] hover:bg-[#F2EFEF] cursor-pointer"
+            className="min-h-[40px] px-4 rounded-xl border border-surface-border text-sm font-semibold text-ink hover:bg-surface-muted cursor-pointer"
           >
             Reset Filters
           </button>
@@ -265,23 +274,23 @@ export function CatalogueView({
           {grouped.map((group) => {
             const open = isExpanded(group.id);
             return (
-              <section key={group.id} className="bg-white border border-[#E5DFE0] rounded-2xl overflow-hidden">
+              <section key={group.id} className="bg-white border border-surface-border rounded-2xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => toggleCat(group.id)}
-                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 bg-[#FAF8F8] hover:bg-[#F4EFF0] transition-colors cursor-pointer text-left"
+                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 bg-canvas hover:bg-surface-hover transition-colors cursor-pointer text-left"
                 >
                   <div>
-                    <h2 className="text-base font-bold text-[#1D1618]">{group.name}</h2>
-                    <div className="text-xs text-[#7C7073] tabular-nums">
+                    <h2 className="text-base font-bold text-ink">{group.name}</h2>
+                    <div className="text-xs text-ink-muted tabular-nums">
                       {group.items.length} products
                       {group.defaultDiscount > 0 ? ` · Default disc. ${group.defaultDiscount}%` : ''}
                     </div>
                   </div>
                   {open ? (
-                    <ChevronUp className="w-5 h-5 text-[#584E51] shrink-0" />
+                    <ChevronUp className="w-5 h-5 text-ink-secondary shrink-0" />
                   ) : (
-                    <ChevronDown className="w-5 h-5 text-[#584E51] shrink-0" />
+                    <ChevronDown className="w-5 h-5 text-ink-secondary shrink-0" />
                   )}
                 </button>
 
@@ -290,7 +299,7 @@ export function CatalogueView({
                     {viewMode === 'table' ? (
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm text-left">
-                          <thead className="text-xs text-[#7C7073] border-b border-[#E5DFE0]">
+                          <thead className="text-xs text-ink-muted border-b border-surface-border">
                             <tr>
                               <th className="py-2 pr-3 font-semibold">Product</th>
                               <th className="py-2 px-3 font-semibold">Size</th>
@@ -300,11 +309,11 @@ export function CatalogueView({
                               <th className="py-2 pl-3 font-semibold text-right">Action</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EFEAEA]">
+                          <tbody className="divide-y divide-surface-divider">
                             {group.items.map((product) => {
                               const count = selectedProductCounts[product.id] || 0;
                               return (
-                                <tr key={product.id} className="hover:bg-[#FAF8F8]">
+                                <tr key={product.id} className="hover:bg-canvas">
                                   <td className="py-2.5 pr-3">
                                     <div className="flex items-center gap-3">
                                       <ProductThumb
@@ -315,19 +324,19 @@ export function CatalogueView({
                                         className="w-10 h-10"
                                         iconClassName="w-4 h-4"
                                       />
-                                      <span className="font-semibold text-[#1D1618]">{product.name}</span>
+                                      <span className="font-semibold text-ink">{product.name}</span>
                                     </div>
                                   </td>
-                                  <td className="py-2.5 px-3 text-[#584E51] whitespace-nowrap">{product.size || '—'}</td>
-                                  <td className="py-2.5 px-3 text-xs text-[#7C7073]">
+                                  <td className="py-2.5 px-3 text-ink-secondary whitespace-nowrap">{product.size || '—'}</td>
+                                  <td className="py-2.5 px-3 text-xs text-ink-muted">
                                     {[product.brand, product.code].filter(Boolean).join(' · ') || '—'}
                                   </td>
-                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#7C7073]">
+                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
                                     {product.mrp > 0 ? formatINRCompact(product.mrp) : '—'}
                                   </td>
-                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-[#6B1228]">
+                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-brand">
                                     {formatINRCompact(product.sellingRate)}
-                                    <span className="text-[11px] font-sans font-normal text-[#7C7073]">/{product.unit}</span>
+                                    <span className="text-[11px] font-sans font-normal text-ink-muted">/{product.unit}</span>
                                   </td>
                                   <td className="py-2.5 pl-3 text-right">
                                     <button
@@ -335,8 +344,8 @@ export function CatalogueView({
                                       onClick={() => onAddProduct(product)}
                                       className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                                         count > 0
-                                          ? 'bg-[#F8E8EC] text-[#6B1228] hover:bg-[#F1D5DC]'
-                                          : 'bg-[#6B1228] text-white hover:bg-[#520D1F]'
+                                          ? 'bg-brand-soft text-brand hover:bg-brand-soft-hover'
+                                          : 'bg-brand text-white hover:bg-brand-dark'
                                       }`}
                                     >
                                       {count > 0 ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
@@ -358,8 +367,8 @@ export function CatalogueView({
                               key={product.id}
                               className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
                                 count > 0
-                                  ? 'border-[#6B1228]/50 bg-[#FDF5F7]/60'
-                                  : 'border-[#E5DFE0] bg-white'
+                                  ? 'border-brand/50 bg-brand-tint/60'
+                                  : 'border-surface-border bg-white'
                               }`}
                             >
                               <div className="flex gap-3">
@@ -372,30 +381,30 @@ export function CatalogueView({
                                   iconClassName="w-7 h-7"
                                 />
                                 <div className="min-w-0 flex-1">
-                                  <h3 className="text-[15px] font-bold text-[#1D1618] leading-snug line-clamp-2">
+                                  <h3 className="text-[15px] font-bold text-ink leading-snug line-clamp-2">
                                     {product.name}
                                   </h3>
                                   {product.size && (
-                                    <div className="text-sm font-semibold text-[#6B1228] mt-0.5">
+                                    <div className="text-sm font-semibold text-brand mt-0.5">
                                       Size: {product.size}
                                     </div>
                                   )}
-                                  <div className="text-xs text-[#7C7073] mt-1 truncate">
+                                  <div className="text-xs text-ink-muted mt-1 truncate">
                                     {[product.brand, product.code].filter(Boolean).join(' · ') || product.unit}
                                   </div>
                                 </div>
                               </div>
 
-                              <div className="flex items-end justify-between gap-3 pt-2.5 border-t border-[#EFEAEA]">
+                              <div className="flex items-end justify-between gap-3 pt-2.5 border-t border-surface-divider">
                                 <div>
                                   {product.mrp > 0 && (
-                                    <div className="text-[11px] text-[#7C7073] font-mono tabular-nums">
+                                    <div className="text-[11px] text-ink-muted font-mono tabular-nums">
                                       MRP {formatINRCompact(product.mrp)}
                                     </div>
                                   )}
-                                  <div className="text-base font-bold font-mono tabular-nums text-[#1D1618]">
+                                  <div className="text-base font-bold font-mono tabular-nums text-ink">
                                     {formatINRCompact(product.sellingRate)}
-                                    <span className="text-xs font-sans font-normal text-[#7C7073] ml-0.5">
+                                    <span className="text-xs font-sans font-normal text-ink-muted ml-0.5">
                                       / {product.unit}
                                     </span>
                                   </div>
@@ -405,8 +414,8 @@ export function CatalogueView({
                                   onClick={() => onAddProduct(product)}
                                   className={`min-h-[42px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                                     count > 0
-                                      ? 'bg-[#F8E8EC] text-[#6B1228] border border-[#EBCAD3]'
-                                      : 'bg-[#6B1228] text-white hover:bg-[#520D1F]'
+                                      ? 'bg-brand-soft text-brand border border-brand-border'
+                                      : 'bg-brand text-white hover:bg-brand-dark'
                                   }`}
                                 >
                                   {count > 0 ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -432,7 +441,7 @@ export function CatalogueView({
           <button
             type="button"
             onClick={onGoToQuotation}
-            className="pointer-events-auto max-w-md w-full min-h-[50px] px-5 rounded-2xl bg-[#6B1228] text-white shadow-xl flex items-center justify-between gap-3 hover:bg-[#520D1F] active:scale-[0.99] transition-all cursor-pointer"
+            className="pointer-events-auto max-w-md w-full min-h-[50px] px-5 rounded-2xl bg-brand text-white shadow-xl flex items-center justify-between gap-3 hover:bg-brand-dark active:scale-[0.99] transition-all cursor-pointer"
           >
             <span className="inline-flex items-center gap-2.5 text-sm font-bold">
               <ShoppingCart className="w-5 h-5" />

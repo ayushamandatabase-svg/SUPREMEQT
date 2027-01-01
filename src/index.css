@@ -1,34 +1,95 @@
 @import "tailwindcss";
 
-@theme {
+:root {
+  --ws-brand: #6b1228;
+  --ws-brand-dark: #520d1f;
+  --ws-brand-deep: #390714;
+  --ws-brand-mid: #851b35;
+  --ws-brand-soft: #f8e8ec;
+  --ws-brand-soft-hover: #f1d5dc;
+  --ws-brand-tint: #fdf5f7;
+  --ws-brand-border: #ebcad3;
+  --ws-brand-badge: #f8d8df;
+  --ws-canvas: #faf8f8;
+  --ws-surface-muted: #f2efef;
+  --ws-surface-hover: #f4eff0;
+  --ws-surface-alt: #e8e2e3;
+  --ws-border: #e5dfe0;
+  --ws-divider: #efeaea;
+  --ws-ink: #1d1618;
+  --ws-ink-soft: #35292d;
+  --ws-ink-secondary: #584e51;
+  --ws-ink-muted: #7c7073;
+  --ws-dot-muted: #b7acaf;
+}
+
+[data-workspace="apollo"] {
+  --ws-brand: #0f3d6e;
+  --ws-brand-dark: #0a2c52;
+  --ws-brand-deep: #061d38;
+  --ws-brand-mid: #1a528d;
+  --ws-brand-soft: #e6f0fb;
+  --ws-brand-soft-hover: #d1e3f6;
+  --ws-brand-tint: #f1f6fd;
+  --ws-brand-border: #bdd4ec;
+  --ws-brand-badge: #cde1f7;
+  --ws-canvas: #f2f6fb;
+  --ws-surface-muted: #e8eef6;
+  --ws-surface-hover: #e9f0f8;
+  --ws-surface-alt: #dce6f2;
+  --ws-border: #d4dfec;
+  --ws-divider: #e4ebf4;
+  --ws-ink: #101c2b;
+  --ws-ink-soft: #22354a;
+  --ws-ink-secondary: #43556b;
+  --ws-ink-muted: #61748a;
+  --ws-dot-muted: #9eb0c4;
+}
+
+@theme inline {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-maroon-950: #390714;
-  --color-maroon-900: #520D1F;
-  --color-maroon-800: #6B1228;
-  --color-maroon-700: #851B35;
-  --color-maroon-600: #A02A46;
-  --color-maroon-100: #F8E8EC;
-  --color-maroon-50: #FDF5F7;
+  --color-brand: var(--ws-brand);
+  --color-brand-dark: var(--ws-brand-dark);
+  --color-brand-deep: var(--ws-brand-deep);
+  --color-brand-mid: var(--ws-brand-mid);
+  --color-brand-soft: var(--ws-brand-soft);
+  --color-brand-soft-hover: var(--ws-brand-soft-hover);
+  --color-brand-tint: var(--ws-brand-tint);
+  --color-brand-border: var(--ws-brand-border);
+  --color-brand-badge: var(--ws-brand-badge);
 
-  --color-surface-canvas: #FAF8F8;
-  --color-surface-card: #FFFFFF;
-  --color-surface-muted: #F2EFEF;
-  --color-surface-border: #E5DFE0;
-  --color-ink-primary: #1D1618;
-  --color-ink-secondary: #584E51;
-  --color-ink-muted: #7C7073;
+  --color-canvas: var(--ws-canvas);
+  --color-surface-muted: var(--ws-surface-muted);
+  --color-surface-hover: var(--ws-surface-hover);
+  --color-surface-alt: var(--ws-surface-alt);
+  --color-surface-border: var(--ws-border);
+  --color-surface-divider: var(--ws-divider);
+  --color-ink: var(--ws-ink);
+  --color-ink-soft: var(--ws-ink-soft);
+  --color-ink-secondary: var(--ws-ink-secondary);
+  --color-ink-muted: var(--ws-ink-muted);
+  --color-dot-muted: var(--ws-dot-muted);
+
+  --color-maroon-950: #390714;
+  --color-maroon-900: #520d1f;
+  --color-maroon-800: #6b1228;
+  --color-maroon-700: #851b35;
+  --color-maroon-600: #a02a46;
+  --color-maroon-100: #f8e8ec;
+  --color-maroon-50: #fdf5f7;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: var(--color-surface-canvas);
-    color: var(--color-ink-primary);
+    background-color: var(--ws-canvas);
+    color: var(--ws-ink);
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   h1,

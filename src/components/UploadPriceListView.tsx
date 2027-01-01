@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
+  FolderPlus,
   Loader2,
   RotateCcw,
   Trash2,
@@ -10,12 +12,15 @@ import {
 } from 'lucide-react';
 import {
   buildImportPreviewRows,
+  downloadSamplePriceListExcel,
+  isNewCategoryId,
   parsePdfOrImageWithAI,
   parseSpreadsheetFile,
 } from '../lib/priceListParser';
-import { bulkImportProducts, createImportLog, seedDefaultCategories } from '../lib/db';
-import { UNIT_OPTIONS, formatDisplayDate } from '../lib/constants';
+import { bulkImportProducts, createCategory, createImportLog } from '../lib/db';
+import { UNIT_OPTIONS, WORKSPACE_META, compactAlnum, formatDisplayDate, normalizeText } from '../lib/constants';
 import type {
+  BrandWorkspace,
   Category,
   DuplicateAction,
   ImportLog,
@@ -24,6 +29,7 @@ import type {
 } from '../types';
 
 export function UploadPriceListView({
+  workspace,
   categories,
   products,
   importLogs,
@@ -33,6 +39,7 @@ export function UploadPriceListView({
   onImportComplete,
   onNotify,
 }: {
+  workspace: BrandWorkspace;
   categories: Category[];
   products: Product[];
   importLogs: ImportLog[];
@@ -42,6 +49,7 @@ export function UploadPriceListView({
   onImportComplete: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
+  const wsMeta = WORKSPACE_META[workspace];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [defaultCategoryId, setDefaultCategoryId] = useState(categories[0]?.id || '');
   const [fileName, setFileName] = useState('');
@@ -56,11 +64,58 @@ export function UploadPriceListView({
     added: number;
     updated: number;
     skipped: number;
+    categoriesCreated: number;
     errors: string[];
   } | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'duplicates' | 'new'>('all');
 
-  const effectiveDefaultCatId = defaultCategoryId || categories[0]?.id || '';
+  useEffect(() => {
+    setRows([]);
+    setReport(null);
+    setParseError('');
+    setParseNotes([]);
+    setFileName('');
+    setFilterMode('all');
+    setDefaultCategoryId('');
+  }, [workspace]);
+
+  const effectiveDefaultCatId = categories.some((c) => c.id === defaultCategoryId)
+    ? defaultCategoryId
+    : categories[0]?.id || '';
+
+  const pendingNewCategories = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of rows) {
+      if (isNewCategoryId(r.categoryId) && !map.has(r.categoryId)) {
+        map.set(r.categoryId, r.categoryName);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [rows]);
+
+  const selectableCategories = useMemo(() => {
+    const existing = categories.map((c) => ({ id: c.id, name: c.name, isNew: false }));
+    const created = pendingNewCategories.map((c) => ({ id: c.id, name: c.name, isNew: true }));
+    return [...existing, ...created];
+  }, [categories, pendingNewCategories]);
+
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; isNew: boolean }>();
+    for (const r of rows) {
+      const key = r.categoryId || r.categoryName;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count++;
+      } else {
+        map.set(key, {
+          name: r.categoryName || 'Other Products',
+          count: 1,
+          isNew: isNewCategoryId(r.categoryId),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [rows]);
 
   const stats = useMemo(() => {
     const addCount = rows.filter((r) => r.action === 'add').length;
@@ -86,16 +141,8 @@ export function UploadPriceListView({
     setParsing(true);
 
     try {
-      let activeCats = categories;
-      if (activeCats.length === 0) {
-        setParseStatus('Creating standard product categories...');
-        activeCats = await seedDefaultCategories(ownerId, []);
-        onCategoriesUpdated(activeCats);
-      }
-      const fallbackCatId = effectiveDefaultCatId || activeCats[0]?.id || '';
-      if (fallbackCatId && !defaultCategoryId) {
-        setDefaultCategoryId(fallbackCatId);
-      }
+      const activeCats = categories;
+      const fallbackCatId = effectiveDefaultCatId;
 
       const lower = file.name.toLowerCase();
       let detectedType: 'pdf' | 'xlsx' | 'xls' | 'csv' | 'image' = 'pdf';
@@ -135,7 +182,13 @@ export function UploadPriceListView({
 
       const preview = buildImportPreviewRows(rawRows, activeCats, products, fallbackCatId);
       setRows(preview);
-      onNotify('success', `Extracted ${preview.length} product rows. Please review before saving.`);
+      const newCatSet = new Set(preview.filter((r) => isNewCategoryId(r.categoryId)).map((r) => r.categoryName));
+      onNotify(
+        'success',
+        newCatSet.size > 0
+          ? `Extracted ${preview.length} rows and ${newCatSet.size} new ${newCatSet.size === 1 ? 'category' : 'categories'}. Review before saving.`
+          : `Extracted ${preview.length} product rows. Please review before saving.`,
+      );
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Failed to parse file.';
       setParseError(msg);
@@ -158,9 +211,11 @@ export function UploadPriceListView({
   };
 
   const applyBulkCategory = (catId: string) => {
-    const cat = categories.find((c) => c.id === catId);
+    const cat = selectableCategories.find((c) => c.id === catId);
     if (!cat) return;
-    setDefaultCategoryId(cat.id);
+    if (!cat.isNew) {
+      setDefaultCategoryId(cat.id);
+    }
     setRows((prev) => prev.map((r) => ({ ...r, categoryId: cat.id, categoryName: cat.name })));
   };
 
@@ -172,16 +227,76 @@ export function UploadPriceListView({
 
   const handleConfirmImport = async () => {
     if (rows.length === 0) return;
-    const validCat = categories[0];
-    if (!validCat) {
-      onNotify('error', 'Please create at least one category first.');
+
+    const addRows = rows.filter((r) => r.action === 'add' && r.name.trim());
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    const updateRows = rows.filter(
+      (r) => r.action === 'update' && r.matchedProductId && prodMap.has(r.matchedProductId),
+    );
+    const skippedCount = rows.filter((r) => r.action === 'skip').length;
+
+    if (addRows.length === 0 && updateRows.length === 0) {
+      onNotify('info', 'No rows selected to add or update. Change row actions from Skip first.');
       return;
     }
 
-    const toAdd = rows
-      .filter((r) => r.action === 'add' && r.name.trim())
-      .map((r) => {
-        const cat = categories.find((c) => c.id === r.categoryId) || validCat;
+    setImporting(true);
+    try {
+      // Auto-create any missing categories referenced by rows being imported
+      const byId = new Map<string, { id: string; name: string }>();
+      const byNorm = new Map<string, { id: string; name: string }>();
+      let nextOrder = categories.reduce((max, c) => Math.max(max, c.sortOrder || 0), 0) + 1;
+
+      for (const c of categories) {
+        const entry = { id: c.id, name: c.name };
+        byId.set(c.id, entry);
+        byNorm.set(normalizeText(c.name), entry);
+        const ck = compactAlnum(c.name);
+        if (ck) byNorm.set(ck, entry);
+      }
+
+      const resolvedCategoryMap = new Map<string, { id: string; name: string }>();
+      let categoriesCreated = 0;
+
+      const ensureCategory = async (catId: string, catName: string): Promise<{ id: string; name: string }> => {
+        if (resolvedCategoryMap.has(catId)) return resolvedCategoryMap.get(catId)!;
+        const existingById = byId.get(catId);
+        if (existingById) {
+          resolvedCategoryMap.set(catId, existingById);
+          return existingById;
+        }
+        const cleanName = (catName || 'Other Products').trim().slice(0, 80) || 'Other Products';
+        const normKey = normalizeText(cleanName);
+        const compactKey = compactAlnum(cleanName);
+        const existingByName = byNorm.get(normKey) || (compactKey ? byNorm.get(compactKey) : undefined);
+        if (existingByName) {
+          resolvedCategoryMap.set(catId, existingByName);
+          return existingByName;
+        }
+
+        const newId = await createCategory({
+          name: cleanName,
+          defaultDiscountPercent: 0,
+          sortOrder: nextOrder++,
+          workspaceId: workspace,
+          ownerId,
+        });
+        const created = { id: newId, name: cleanName };
+        byId.set(newId, created);
+        byNorm.set(normKey, created);
+        if (compactKey) byNorm.set(compactKey, created);
+        resolvedCategoryMap.set(catId, created);
+        categoriesCreated++;
+        return created;
+      };
+
+      const activeRows = [...addRows, ...updateRows];
+      for (const r of activeRows) {
+        await ensureCategory(r.categoryId, r.categoryName);
+      }
+
+      const toAdd = addRows.map((r) => {
+        const cat = resolvedCategoryMap.get(r.categoryId) || { id: r.categoryId, name: r.categoryName || 'Other Products' };
         return {
           name: r.name.trim(),
           categoryId: cat.id,
@@ -196,12 +311,9 @@ export function UploadPriceListView({
         };
       });
 
-    const prodMap = new Map(products.map((p) => [p.id, p]));
-    const toUpdate = rows
-      .filter((r) => r.action === 'update' && r.matchedProductId && prodMap.has(r.matchedProductId))
-      .map((r) => {
+      const toUpdate = updateRows.map((r) => {
         const existing = prodMap.get(r.matchedProductId!)!;
-        const cat = categories.find((c) => c.id === r.categoryId) || validCat;
+        const cat = resolvedCategoryMap.get(r.categoryId) || { id: r.categoryId, name: r.categoryName || existing.categoryName };
         return {
           existing,
           name: r.name.trim() || existing.name,
@@ -217,30 +329,24 @@ export function UploadPriceListView({
         };
       });
 
-    const skippedCount = rows.filter((r) => r.action === 'skip').length;
-
-    if (toAdd.length === 0 && toUpdate.length === 0) {
-      onNotify('info', 'No rows selected to add or update. Change row actions from Skip first.');
-      return;
-    }
-
-    setImporting(true);
-    try {
       const res = await bulkImportProducts({
         toAdd,
         toUpdate,
         ownerId,
         changedBy: userEmail,
+        workspaceId: workspace,
       });
 
       const finalReport = {
         added: res.added,
         updated: res.updated,
         skipped: skippedCount,
+        categoriesCreated,
         errors: res.errors,
       };
       setReport(finalReport);
 
+      const catSummary = categoriesCreated > 0 ? `${categoriesCreated} new ${categoriesCreated === 1 ? 'category' : 'categories'} created, ` : '';
       await createImportLog({
         fileName: fileName || 'Price List',
         fileType,
@@ -249,7 +355,11 @@ export function UploadPriceListView({
         updatedCount: res.updated,
         skippedCount,
         errorCount: res.errors.length,
-        summary: res.errors.length > 0 ? res.errors[0] : `Added ${res.added}, updated ${res.updated}, skipped ${skippedCount}.`,
+        summary:
+          res.errors.length > 0
+            ? res.errors[0]
+            : `${catSummary}Added ${res.added}, updated ${res.updated}, skipped ${skippedCount}.`,
+        workspaceId: workspace,
         ownerId,
       });
 
@@ -257,7 +367,7 @@ export function UploadPriceListView({
       setRows([]);
       onNotify(
         res.errors.length > 0 ? 'info' : 'success',
-        `Import finished: ${res.added} added, ${res.updated} updated, ${skippedCount} skipped.`,
+        `Import finished: ${catSummary}${res.added} added, ${res.updated} updated, ${skippedCount} skipped.`,
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Bulk import failed.';
@@ -270,25 +380,60 @@ export function UploadPriceListView({
   return (
     <div className="space-y-5 pb-12">
       {/* Header */}
-      <div className="bg-white border border-[#E5DFE0] rounded-2xl p-5">
-        <h1 className="text-xl font-bold text-[#1D1618] mb-1">Upload Price List</h1>
-        <p className="text-sm text-[#584E51]">
-          Import products from PDF (including scanned OCR PDFs), Excel (.xlsx / .xls), CSV, or clear photos of price lists.
-          Existing product rates are never overwritten unless you explicitly choose <strong>Update</strong>.
+      <div className="bg-white border border-surface-border rounded-2xl p-5">
+        <div className="flex flex-wrap items-center gap-2 mb-1">
+          <h1 className="text-xl font-bold text-ink">Upload {wsMeta.name} Price List</h1>
+          <span
+            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+              workspace === 'apollo' ? 'bg-[#E8F1FA] text-[#0F3D6E]' : 'bg-brand-soft text-brand'
+            }`}
+          >
+            {wsMeta.catalogueTitle}
+          </span>
+        </div>
+        <p className="text-sm text-ink-secondary">
+          Import products directly into <strong>{wsMeta.name}</strong> from PDF (including scanned OCR PDFs), Excel (.xlsx / .xls), CSV, or clear photos.
+          Any new <strong>Category</strong> found in the file is created automatically in {wsMeta.name}. Existing product rates are never overwritten unless you choose <strong>Update</strong>.
         </p>
+
+        {/* Prominent Sample Excel Download Strip */}
+        <div className="mt-4 rounded-xl bg-brand-tint border border-brand-border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <FileSpreadsheet className="w-5 h-5 text-brand shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-ink">
+                Download {wsMeta.name} Sample Excel (PVC, CPVC, SWR, UPVC alag-alag)
+              </div>
+              <div className="text-xs text-ink-secondary mt-0.5">
+                Ready template with <strong>Products</strong>, <strong>Instructions</strong> &amp; <strong>Categories</strong> sheets. Fill karke upload karein — har category automatically alag ban jayegi.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              downloadSamplePriceListExcel(workspace);
+              onNotify('success', `Downloaded ${wsMeta.name}-Sample-Catalogue.xlsx`);
+            }}
+            className="shrink-0 min-h-[42px] px-4 rounded-xl bg-white border border-brand text-brand text-xs font-bold hover:bg-brand-soft transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span>Download Sample Excel</span>
+          </button>
+        </div>
 
         <div className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <div className="md:col-span-5">
-            <label className="block text-xs font-semibold text-[#584E51] mb-1.5">
-              Default Category (when not specified in file)
+            <label className="block text-xs font-semibold text-ink-secondary mb-1.5">
+              Default Category (only if blank &amp; not auto-detected)
             </label>
             <select
               value={effectiveDefaultCatId}
               onChange={(e) => setDefaultCategoryId(e.target.value)}
-              className="w-full min-h-[46px] px-3.5 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm text-[#1D1618]"
+              className="w-full min-h-[46px] px-3.5 rounded-xl border border-surface-border bg-canvas text-sm text-ink"
             >
               {categories.length === 0 ? (
-                <option value="">Standard categories will be created</option>
+                <option value="">Auto-detect PVC / CPVC / SWR / UPVC from file</option>
               ) : (
                 categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -310,7 +455,7 @@ export function UploadPriceListView({
               type="button"
               disabled={parsing}
               onClick={() => fileInputRef.current?.click()}
-              className="w-full min-h-[46px] px-5 rounded-xl bg-[#6B1228] text-white text-sm font-semibold hover:bg-[#520D1F] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="w-full min-h-[46px] px-5 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {parsing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
               {parsing ? 'Extracting products...' : 'Choose PDF, Excel, CSV, or Photo'}
@@ -319,21 +464,21 @@ export function UploadPriceListView({
         </div>
 
         {parsing && parseStatus && (
-          <div className="mt-4 rounded-xl bg-[#FDF5F7] border border-[#EBCAD3] px-4 py-3 text-sm text-[#6B1228] flex items-center gap-2.5">
+          <div className="mt-4 rounded-xl bg-brand-tint border border-brand-border px-4 py-3 text-sm text-brand flex items-center gap-2.5">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" />
             <span>{parseStatus}</span>
           </div>
         )}
 
         {parseError && (
-          <div className="mt-4 rounded-xl bg-[#FDF5F7] border border-[#EBCAD3] px-4 py-3 text-sm text-[#8E152B] flex items-start gap-2.5">
+          <div className="mt-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-4 py-3 text-sm text-[#B91C1C] flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{parseError}</span>
           </div>
         )}
 
         {parseNotes.length > 0 && (
-          <div className="mt-3 text-xs text-[#7C7073] space-y-1">
+          <div className="mt-3 text-xs text-ink-muted space-y-1">
             {parseNotes.map((n, i) => (
               <div key={i}>{n}</div>
             ))}
@@ -343,29 +488,33 @@ export function UploadPriceListView({
 
       {/* Import Success / Error Report */}
       {report && (
-        <div className="bg-white border border-[#E5DFE0] rounded-2xl p-5">
+        <div className="bg-white border border-surface-border rounded-2xl p-5">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#F8E8EC] text-[#6B1228] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-5 h-5" />
             </div>
             <div className="flex-1">
-              <h2 className="text-base font-bold text-[#1D1618]">Import Report — {fileName}</h2>
-              <div className="mt-2 grid grid-cols-3 gap-3 max-w-md text-sm">
-                <div className="rounded-xl bg-[#FAF8F8] border border-[#E5DFE0] p-2.5 text-center">
-                  <div className="font-mono font-bold text-lg text-[#1D1618] tabular-nums">{report.added}</div>
-                  <div className="text-xs text-[#7C7073]">Added</div>
+              <h2 className="text-base font-bold text-ink">Import Report — {fileName}</h2>
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-lg text-sm">
+                <div className="rounded-xl bg-canvas border border-surface-border p-2.5 text-center">
+                  <div className="font-mono font-bold text-lg text-brand tabular-nums">{report.categoriesCreated}</div>
+                  <div className="text-xs text-ink-muted">New Categories</div>
                 </div>
-                <div className="rounded-xl bg-[#FAF8F8] border border-[#E5DFE0] p-2.5 text-center">
-                  <div className="font-mono font-bold text-lg text-[#6B1228] tabular-nums">{report.updated}</div>
-                  <div className="text-xs text-[#7C7073]">Updated</div>
+                <div className="rounded-xl bg-canvas border border-surface-border p-2.5 text-center">
+                  <div className="font-mono font-bold text-lg text-ink tabular-nums">{report.added}</div>
+                  <div className="text-xs text-ink-muted">Added</div>
                 </div>
-                <div className="rounded-xl bg-[#FAF8F8] border border-[#E5DFE0] p-2.5 text-center">
-                  <div className="font-mono font-bold text-lg text-[#584E51] tabular-nums">{report.skipped}</div>
-                  <div className="text-xs text-[#7C7073]">Skipped</div>
+                <div className="rounded-xl bg-canvas border border-surface-border p-2.5 text-center">
+                  <div className="font-mono font-bold text-lg text-brand tabular-nums">{report.updated}</div>
+                  <div className="text-xs text-ink-muted">Updated</div>
+                </div>
+                <div className="rounded-xl bg-canvas border border-surface-border p-2.5 text-center">
+                  <div className="font-mono font-bold text-lg text-ink-secondary tabular-nums">{report.skipped}</div>
+                  <div className="text-xs text-ink-muted">Skipped</div>
                 </div>
               </div>
               {report.errors.length > 0 && (
-                <div className="mt-3 text-xs text-[#8E152B] bg-[#FDF5F7] rounded-xl p-3 space-y-1">
+                <div className="mt-3 text-xs text-[#B91C1C] bg-[#FEF2F2] rounded-xl p-3 space-y-1">
                   {report.errors.map((err, i) => (
                     <div key={i}>{err}</div>
                   ))}
@@ -378,14 +527,14 @@ export function UploadPriceListView({
 
       {/* Preview Table / Editable Cards */}
       {rows.length > 0 && (
-        <section className="bg-white border border-[#E5DFE0] rounded-2xl overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-[#E5DFE0] space-y-3">
+        <section className="bg-white border border-surface-border rounded-2xl overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-surface-border space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-[#1D1618]">
+                <h2 className="text-base font-bold text-ink">
                   Preview &amp; Confirm ({rows.length} extracted from {fileName})
                 </h2>
-                <p className="text-xs text-[#7C7073] tabular-nums mt-0.5">
+                <p className="text-xs text-ink-muted tabular-nums mt-0.5">
                   Add: {stats.addCount} · Update: {stats.updateCount} · Skip: {stats.skipCount}
                   {stats.dupCount > 0 ? ` · ${stats.dupCount} duplicates detected` : ''}
                 </p>
@@ -394,7 +543,7 @@ export function UploadPriceListView({
                 <button
                   type="button"
                   onClick={() => setRows([])}
-                  className="min-h-[40px] px-3 rounded-xl border border-[#E5DFE0] text-xs font-semibold text-[#584E51] hover:bg-[#F2EFEF] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-xl border border-surface-border text-xs font-semibold text-ink-secondary hover:bg-surface-muted inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Clear
@@ -403,7 +552,7 @@ export function UploadPriceListView({
                   type="button"
                   disabled={importing}
                   onClick={handleConfirmImport}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#6B1228] text-white text-sm font-semibold hover:bg-[#520D1F] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="min-h-[42px] px-4 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                   {importing ? 'Saving...' : `Import ${stats.addCount + stats.updateCount} Products`}
@@ -411,15 +560,34 @@ export function UploadPriceListView({
               </div>
             </div>
 
+            {categoryBreakdown.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-ink-secondary mr-0.5">Categories found:</span>
+                {categoryBreakdown.map((item) => (
+                  <span
+                    key={`${item.name}-${item.isNew ? 'n' : 'e'}`}
+                    className={`px-2 py-0.5 rounded-lg border font-medium tabular-nums ${
+                      item.isNew
+                        ? 'bg-brand-soft border-brand-border text-brand'
+                        : 'bg-canvas border-surface-border text-ink-secondary'
+                    }`}
+                  >
+                    {item.name}: {item.count}
+                    {item.isNew ? ' (New)' : ''}
+                  </span>
+                ))}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 p-1 bg-[#F2EFEF] rounded-xl">
+              <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-xl">
                 {(['all', 'new', 'duplicates'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     onClick={() => setFilterMode(mode)}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
-                      filterMode === mode ? 'bg-white text-[#1D1618] shadow-sm' : 'text-[#584E51]'
+                      filterMode === mode ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary'
                     }`}
                   >
                     {mode === 'all' ? `All (${rows.length})` : mode === 'new' ? `New (${rows.length - stats.dupCount})` : `Duplicates (${stats.dupCount})`}
@@ -432,14 +600,14 @@ export function UploadPriceListView({
                   <button
                     type="button"
                     onClick={() => applyBulkDuplicateAction('update')}
-                    className="min-h-[36px] px-3 rounded-xl border border-[#E5DFE0] text-xs font-semibold text-[#6B1228] hover:bg-[#FDF5F7] cursor-pointer"
+                    className="min-h-[36px] px-3 rounded-xl border border-surface-border text-xs font-semibold text-brand hover:bg-brand-tint cursor-pointer"
                   >
-                    Update all duplicates
+                    Update all duplicates (rates + category)
                   </button>
                   <button
                     type="button"
                     onClick={() => applyBulkDuplicateAction('skip')}
-                    className="min-h-[36px] px-3 rounded-xl border border-[#E5DFE0] text-xs font-semibold text-[#584E51] hover:bg-[#F2EFEF] cursor-pointer"
+                    className="min-h-[36px] px-3 rounded-xl border border-surface-border text-xs font-semibold text-ink-secondary hover:bg-surface-muted cursor-pointer"
                   >
                     Skip all duplicates
                   </button>
@@ -452,25 +620,37 @@ export function UploadPriceListView({
                   if (e.target.value) applyBulkCategory(e.target.value);
                 }}
                 aria-label="Assign category to all rows"
-                className="min-h-[36px] px-3 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-xs font-medium text-[#1D1618]"
+                className="min-h-[36px] px-3 rounded-xl border border-surface-border bg-canvas text-xs font-medium text-ink"
               >
                 <option value="">Set category for all rows...</option>
-                {categories.map((c) => (
+                {selectableCategories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {c.isNew ? `${c.name} (New)` : c.name}
                   </option>
                 ))}
               </select>
             </div>
+
+            {pendingNewCategories.length > 0 && (
+              <div className="rounded-xl bg-brand-tint border border-brand-border px-3.5 py-2.5 text-xs text-brand flex flex-wrap items-center gap-1.5">
+                <FolderPlus className="w-4 h-4 shrink-0" />
+                <span className="font-semibold">
+                  {pendingNewCategories.length} new {pendingNewCategories.length === 1 ? 'category' : 'categories'} will be created automatically in {wsMeta.name}:
+                </span>
+                <span className="text-ink-secondary">
+                  {pendingNewCategories.map((c) => c.name).join(', ')}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Mobile Cards + Desktop Editable Rows */}
-          <div className="divide-y divide-[#EFEAEA] max-h-[60vh] overflow-y-auto">
+          <div className="divide-y divide-surface-divider max-h-[60vh] overflow-y-auto">
             {visibleRows.map((row) => (
               <div
                 key={row.tempId}
                 className={`p-4 space-y-2.5 ${
-                  row.action === 'skip' ? 'bg-[#FAF8F8]/70 opacity-80' : 'bg-white'
+                  row.action === 'skip' ? 'bg-canvas/70 opacity-80' : 'bg-white'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -480,10 +660,10 @@ export function UploadPriceListView({
                       onChange={(e) => updateRow(row.tempId, { action: e.target.value as DuplicateAction })}
                       className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${
                         row.action === 'add'
-                          ? 'border-[#6B1228] bg-[#F8E8EC] text-[#6B1228]'
+                          ? 'border-brand bg-brand-soft text-brand'
                           : row.action === 'update'
-                            ? 'border-[#851B35] bg-[#6B1228] text-white'
-                            : 'border-[#E5DFE0] bg-white text-[#584E51]'
+                            ? 'border-brand-mid bg-brand text-white'
+                            : 'border-surface-border bg-white text-ink-secondary'
                       }`}
                     >
                       <option value="add">Add New</option>
@@ -491,7 +671,7 @@ export function UploadPriceListView({
                       <option value="skip">Skip</option>
                     </select>
                     {row.issue && (
-                      <span className="text-[11px] font-medium text-[#8E152B]">
+                      <span className="text-[11px] font-medium text-[#B91C1C]">
                         {row.issue}
                       </span>
                     )}
@@ -500,7 +680,7 @@ export function UploadPriceListView({
                     type="button"
                     aria-label="Remove row"
                     onClick={() => removeRow(row.tempId)}
-                    className="p-1.5 rounded-lg text-[#7C7073] hover:text-[#8E152B] hover:bg-[#FDF5F7] cursor-pointer"
+                    className="p-1.5 rounded-lg text-ink-muted hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -512,38 +692,49 @@ export function UploadPriceListView({
                     value={row.name}
                     onChange={(e) => updateRow(row.tempId, { name: e.target.value })}
                     placeholder="Product Name"
-                    className="sm:col-span-5 min-h-[38px] px-2.5 rounded-lg border border-[#E5DFE0] text-sm font-semibold text-[#1D1618]"
+                    className="sm:col-span-5 min-h-[38px] px-2.5 rounded-lg border border-surface-border text-sm font-semibold text-ink"
                   />
-                  <select
-                    value={row.categoryId}
-                    onChange={(e) => {
-                      const cat = categories.find((c) => c.id === e.target.value);
-                      updateRow(row.tempId, {
-                        categoryId: e.target.value,
-                        categoryName: cat?.name || row.categoryName,
-                      });
-                    }}
-                    className="sm:col-span-3 min-h-[38px] px-2.5 rounded-lg border border-[#E5DFE0] text-xs text-[#1D1618]"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="sm:col-span-3 relative flex items-center gap-1">
+                    <select
+                      value={row.categoryId}
+                      onChange={(e) => {
+                        const cat = selectableCategories.find((c) => c.id === e.target.value);
+                        updateRow(row.tempId, {
+                          categoryId: e.target.value,
+                          categoryName: cat?.name || row.categoryName,
+                        });
+                      }}
+                      className={`w-full min-h-[38px] px-2.5 rounded-lg border text-xs text-ink ${
+                        isNewCategoryId(row.categoryId)
+                          ? 'border-brand/60 bg-brand-tint/60 font-medium'
+                          : 'border-surface-border'
+                      }`}
+                    >
+                      {selectableCategories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.isNew ? `${c.name} (New)` : c.name}
+                        </option>
+                      ))}
+                    </select>
+                    {isNewCategoryId(row.categoryId) && (
+                      <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-brand-soft text-brand">
+                        New
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={row.size}
                     onChange={(e) => updateRow(row.tempId, { size: e.target.value })}
                     placeholder="Size"
-                    className="sm:col-span-2 min-h-[38px] px-2.5 rounded-lg border border-[#E5DFE0] text-xs text-[#1D1618]"
+                    className="sm:col-span-2 min-h-[38px] px-2.5 rounded-lg border border-surface-border text-xs text-ink"
                   />
                   <input
                     type="text"
                     value={row.code}
                     onChange={(e) => updateRow(row.tempId, { code: e.target.value })}
                     placeholder="Code"
-                    className="sm:col-span-2 min-h-[38px] px-2.5 rounded-lg border border-[#E5DFE0] text-xs font-mono text-[#1D1618]"
+                    className="sm:col-span-2 min-h-[38px] px-2.5 rounded-lg border border-surface-border text-xs font-mono text-ink"
                   />
                 </div>
 
@@ -553,47 +744,47 @@ export function UploadPriceListView({
                     value={row.brand}
                     onChange={(e) => updateRow(row.tempId, { brand: e.target.value })}
                     placeholder="Brand"
-                    className="min-h-[36px] px-2.5 rounded-lg border border-[#E5DFE0] text-xs text-[#1D1618]"
+                    className="min-h-[36px] px-2.5 rounded-lg border border-surface-border text-xs text-ink"
                   />
                   <div>
-                    <label className="block text-[10px] text-[#7C7073] px-1">MRP (₹)</label>
+                    <label className="block text-[10px] text-ink-muted px-1">MRP (₹)</label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={row.mrp}
                       onChange={(e) => updateRow(row.tempId, { mrp: Number(e.target.value) })}
-                      className="w-full min-h-[34px] px-2 rounded-lg border border-[#E5DFE0] text-xs font-mono tabular-nums"
+                      className="w-full min-h-[34px] px-2 rounded-lg border border-surface-border text-xs font-mono tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-[#7C7073] px-1">Purchase (₹)</label>
+                    <label className="block text-[10px] text-ink-muted px-1">Purchase (₹)</label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={row.purchaseRate}
                       onChange={(e) => updateRow(row.tempId, { purchaseRate: Number(e.target.value) })}
-                      className="w-full min-h-[34px] px-2 rounded-lg border border-[#E5DFE0] text-xs font-mono tabular-nums"
+                      className="w-full min-h-[34px] px-2 rounded-lg border border-surface-border text-xs font-mono tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-[#6B1228] font-semibold px-1">Selling (₹)</label>
+                    <label className="block text-[10px] text-brand font-semibold px-1">Selling (₹)</label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={row.sellingRate}
                       onChange={(e) => updateRow(row.tempId, { sellingRate: Number(e.target.value) })}
-                      className="w-full min-h-[34px] px-2 rounded-lg border border-[#6B1228]/50 text-xs font-mono font-bold tabular-nums text-[#6B1228]"
+                      className="w-full min-h-[34px] px-2 rounded-lg border border-brand/50 text-xs font-mono font-bold tabular-nums text-brand"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-[#7C7073] px-1">Unit</label>
+                    <label className="block text-[10px] text-ink-muted px-1">Unit</label>
                     <select
                       value={row.unit}
                       onChange={(e) => updateRow(row.tempId, { unit: e.target.value })}
-                      className="w-full min-h-[34px] px-2 rounded-lg border border-[#E5DFE0] text-xs"
+                      className="w-full min-h-[34px] px-2 rounded-lg border border-surface-border text-xs"
                     >
                       {UNIT_OPTIONS.map((u) => (
                         <option key={u} value={u}>
@@ -611,22 +802,22 @@ export function UploadPriceListView({
 
       {/* Recent Import History */}
       {importLogs.length > 0 && (
-        <section className="bg-white border border-[#E5DFE0] rounded-2xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#E5DFE0] flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-[#6B1228]" />
-            <h2 className="text-sm font-bold text-[#1D1618]">Recent Imports</h2>
+        <section className="bg-white border border-surface-border rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-surface-border flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 text-brand" />
+            <h2 className="text-sm font-bold text-ink">Recent Imports</h2>
           </div>
-          <div className="divide-y divide-[#EFEAEA]">
+          <div className="divide-y divide-surface-divider">
             {importLogs.slice(0, 8).map((log) => (
               <div key={log.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
-                  <div className="font-semibold text-[#1D1618] truncate">{log.fileName}</div>
-                  <div className="text-[#7C7073] mt-0.5">
+                  <div className="font-semibold text-ink truncate">{log.fileName}</div>
+                  <div className="text-ink-muted mt-0.5">
                     {log.fileType.toUpperCase()} · {log.totalRows} rows ·{' '}
                     {log.createdAt?.toDate ? formatDisplayDate(log.createdAt.toDate().toISOString().slice(0, 10)) : 'Recent'}
                   </div>
                 </div>
-                <div className="font-mono tabular-nums text-[#584E51]">
+                <div className="font-mono tabular-nums text-ink-secondary">
                   +{log.addedCount} · ~{log.updatedCount} · skip {log.skippedCount}
                 </div>
               </div>

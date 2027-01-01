@@ -36,7 +36,9 @@ import {
 } from './lib/db';
 import {
   DEFAULT_BUSINESS_SETTINGS,
-  formatQuoteNumber,
+  WORKSPACE_META,
+  formatWorkspaceQuoteNumber,
+  getWorkspaceId,
   safeDocId,
   todayIsoDate,
 } from './lib/constants';
@@ -44,10 +46,12 @@ import { recalcDraftItem } from './lib/calculations';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastBanner, type ToastMessage } from './components/ui/ConfirmDialog';
 import { BrandMark } from './components/ui/BrandMark';
+import { WorkspaceSwitcher } from './components/ui/WorkspaceSwitcher';
 import {
   ItemDiscountModal,
   type ItemDiscountSelectionResult,
 } from './components/ui/ItemDiscountModal';
+import { PWAInstallButton } from './components/ui/PWAInstallButton';
 import { AuthGate } from './components/AuthGate';
 import { DashboardView } from './components/DashboardView';
 import { CatalogueView } from './components/CatalogueView';
@@ -63,6 +67,7 @@ import { SavedQuotationsView } from './components/SavedQuotationsView';
 import { SettingsView } from './components/SettingsView';
 import type {
   AppView,
+  BrandWorkspace,
   BusinessSettings,
   Category,
   ImportLog,
@@ -71,10 +76,17 @@ import type {
   QuotationRecord,
 } from './types';
 
-function createEmptyDraft(settings: BusinessSettings): QuotationDraftState {
+function createEmptyDraft(
+  settings: BusinessSettings,
+  workspace: BrandWorkspace = 'supreme',
+): QuotationDraftState {
   return {
     editingId: null,
-    quotationNumber: formatQuoteNumber(settings.quotePrefix || 'MDS/2026-27', settings.nextQuoteSeq || 1),
+    quotationNumber: formatWorkspaceQuoteNumber(
+      settings.quotePrefix || 'MDS/2026-27',
+      settings.nextQuoteSeq || 1,
+      workspace,
+    ),
     quotationDate: todayIsoDate(),
     validity: settings.defaultValidity || '15 Days',
     reference: '',
@@ -117,8 +129,31 @@ function AppShell() {
     ownerId: '',
   });
 
-  const [draft, setDraft] = useState<QuotationDraftState>(() =>
-    createEmptyDraft({ ...DEFAULT_BUSINESS_SETTINGS, ownerId: '' }),
+  const [workspace, setWorkspace] = useState<BrandWorkspace>(() => {
+    try {
+      const saved = window.localStorage.getItem('mds_active_workspace');
+      return saved === 'apollo' ? 'apollo' : 'supreme';
+    } catch {
+      return 'supreme';
+    }
+  });
+
+  const [draftsByWorkspace, setDraftsByWorkspace] = useState<
+    Record<BrandWorkspace, QuotationDraftState>
+  >(() => ({
+    supreme: createEmptyDraft({ ...DEFAULT_BUSINESS_SETTINGS, ownerId: '' }, 'supreme'),
+    apollo: createEmptyDraft({ ...DEFAULT_BUSINESS_SETTINGS, ownerId: '' }, 'apollo'),
+  }));
+
+  const draft = draftsByWorkspace[workspace];
+  const setDraft: React.Dispatch<React.SetStateAction<QuotationDraftState>> = useCallback(
+    (updater) => {
+      setDraftsByWorkspace((prev) => ({
+        ...prev,
+        [workspace]: typeof updater === 'function' ? updater(prev[workspace]) : updater,
+      }));
+    },
+    [workspace],
   );
 
   const [askDiscountOnSelect, setAskDiscountOnSelect] = useState<boolean>(() => {
@@ -151,6 +186,62 @@ function AppShell() {
       setToast((prev) => (prev?.id === id ? null : prev));
     }, 3800);
   }, []);
+
+  const handleSwitchWorkspace = useCallback(
+    (next: BrandWorkspace) => {
+      if (next === workspace) return;
+      setWorkspace(next);
+      try {
+        window.localStorage.setItem('mds_active_workspace', next);
+      } catch {
+        // ignore storage errors
+      }
+      setPopupProduct(null);
+      notify('info', `Switched to ${WORKSPACE_META[next].catalogueTitle}.`);
+    },
+    [workspace, notify],
+  );
+
+  // Apply full-app theme (Supreme maroon vs Apollo blue) on <html> and browser status bar
+  useEffect(() => {
+    document.documentElement.dataset.workspace = workspace;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', WORKSPACE_META[workspace].primaryHex);
+    }
+  }, [workspace]);
+
+  // Scoped datasets for the currently selected workspace (legacy docs without workspaceId default to 'supreme')
+  const workspaceCategories = useMemo(
+    () => categories.filter((c) => getWorkspaceId(c.workspaceId) === workspace),
+    [categories, workspace],
+  );
+  const workspaceProducts = useMemo(
+    () => products.filter((p) => getWorkspaceId(p.workspaceId) === workspace),
+    [products, workspace],
+  );
+  const workspaceQuotations = useMemo(
+    () => quotations.filter((q) => getWorkspaceId(q.workspaceId) === workspace),
+    [quotations, workspace],
+  );
+  const workspaceImportLogs = useMemo(
+    () => importLogs.filter((l) => getWorkspaceId(l.workspaceId) === workspace),
+    [importLogs, workspace],
+  );
+  const workspaceCounts = useMemo<Record<BrandWorkspace, number>>(
+    () => ({
+      supreme: products.filter((p) => getWorkspaceId(p.workspaceId) === 'supreme').length,
+      apollo: products.filter((p) => getWorkspaceId(p.workspaceId) === 'apollo').length,
+    }),
+    [products],
+  );
+  const workspaceImageCount = useMemo(() => {
+    const ids = new Set<string>();
+    workspaceProducts.forEach((p) => {
+      if (p.imageId && imagesById[p.imageId]) ids.add(p.imageId);
+    });
+    return ids.size;
+  }, [workspaceProducts, imagesById]);
 
   // Boot connectivity check & auth listener
   useEffect(() => {
@@ -209,11 +300,16 @@ function AppShell() {
       if (loadedSettings) {
         setSettings(loadedSettings);
         setSettingsExists(true);
-        setDraft((prev) =>
-          prev.editingId || prev.items.length > 0 || prev.customerName
-            ? prev
-            : createEmptyDraft(loadedSettings),
-        );
+        setDraftsByWorkspace((prev) => ({
+          supreme:
+            prev.supreme.editingId || prev.supreme.items.length > 0 || prev.supreme.customerName
+              ? prev.supreme
+              : createEmptyDraft(loadedSettings, 'supreme'),
+          apollo:
+            prev.apollo.editingId || prev.apollo.items.length > 0 || prev.apollo.customerName
+              ? prev.apollo
+              : createEmptyDraft(loadedSettings, 'apollo'),
+        }));
       } else {
         setSettingsExists(false);
         setSettings({ ...DEFAULT_BUSINESS_SETTINGS, ownerId: user.uid });
@@ -257,9 +353,9 @@ function AppShell() {
     if (!user) return;
     setSeedingCategories(true);
     try {
-      const next = await seedDefaultCategories(user.uid, categories);
+      const next = await seedDefaultCategories(user.uid, workspaceCategories, workspace);
       setCategories(next);
-      notify('success', 'Standard product categories are ready.');
+      notify('success', `Standard ${WORKSPACE_META[workspace].name} categories are ready.`);
     } catch (error) {
       notify('error', error instanceof Error ? error.message : 'Failed to initialize categories.');
     } finally {
@@ -346,30 +442,46 @@ function AppShell() {
   }, [draft.items]);
 
   const handleOpenQuotation = async (q: QuotationRecord, asDuplicate = false) => {
+    const qWs = getWorkspaceId(q.workspaceId);
     try {
       const items = await loadQuotationItems(q.id);
-      setDraft({
-        editingId: asDuplicate ? null : q.id,
-        quotationNumber: asDuplicate
-          ? formatQuoteNumber(settings.quotePrefix || 'MDS/2026-27', settings.nextQuoteSeq || 1)
-          : q.quotationNumber,
-        quotationDate: asDuplicate ? todayIsoDate() : q.quotationDate,
-        validity: q.validity || settings.defaultValidity,
-        reference: q.reference || '',
-        customerName: q.customerName || '',
-        customerMobile: q.customerMobile || '',
-        customerAddress: q.customerAddress || '',
-        customerGstin: q.customerGstin || '',
-        notes: q.notes || '',
-        terms: q.terms || settings.defaultTerms,
-        categoryDiscounts: q.categoryDiscounts || {},
-        items: asDuplicate ? items.map((it) => ({ ...it, id: safeDocId('qi') })) : items,
-        gstApplicable: q.gstApplicable,
-        gstRate: q.gstRate || 18,
-        gstInclusive: q.gstInclusive,
-        gstType: q.gstType || 'intra',
-        layout: q.layout || 'detailed',
-      });
+      if (qWs !== workspace) {
+        setWorkspace(qWs);
+        try {
+          window.localStorage.setItem('mds_active_workspace', qWs);
+        } catch {
+          // ignore
+        }
+      }
+      setDraftsByWorkspace((prev) => ({
+        ...prev,
+        [qWs]: {
+          editingId: asDuplicate ? null : q.id,
+          quotationNumber: asDuplicate
+            ? formatWorkspaceQuoteNumber(
+                settings.quotePrefix || 'MDS/2026-27',
+                settings.nextQuoteSeq || 1,
+                qWs,
+              )
+            : q.quotationNumber,
+          quotationDate: asDuplicate ? todayIsoDate() : q.quotationDate,
+          validity: q.validity || settings.defaultValidity,
+          reference: q.reference || '',
+          customerName: q.customerName || '',
+          customerMobile: q.customerMobile || '',
+          customerAddress: q.customerAddress || '',
+          customerGstin: q.customerGstin || '',
+          notes: q.notes || '',
+          terms: q.terms || settings.defaultTerms,
+          categoryDiscounts: q.categoryDiscounts || {},
+          items: asDuplicate ? items.map((it) => ({ ...it, id: safeDocId('qi') })) : items,
+          gstApplicable: q.gstApplicable,
+          gstRate: q.gstRate || 18,
+          gstInclusive: q.gstInclusive,
+          gstType: q.gstType || 'intra',
+          layout: q.layout || 'detailed',
+        },
+      }));
       setView('quotation');
       if (asDuplicate) {
         notify('info', 'Quotation duplicated with preserved rates. Review and save.');
@@ -380,14 +492,14 @@ function AppShell() {
   };
 
   const handleStartNewQuotation = () => {
-    setDraft(createEmptyDraft(settings));
+    setDraft(createEmptyDraft(settings, workspace));
     setView('quotation');
   };
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#FAF8F8] flex items-center justify-center">
-        <Loader2 className="w-7 h-7 animate-spin text-[#6B1228]" />
+      <div className="min-h-screen bg-canvas flex items-center justify-center">
+        <Loader2 className="w-7 h-7 animate-spin text-brand" />
       </div>
     );
   }
@@ -433,19 +545,27 @@ function AppShell() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAF8F8] flex flex-col md:flex-row">
+    <div className="min-h-screen bg-canvas flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:flex-col md:w-64 lg:w-72 md:shrink-0 bg-white border-r border-[#E5DFE0] md:sticky md:top-0 md:h-screen">
-        <div className="px-5 py-5 border-b border-[#EFEAEA] flex items-center gap-3">
-          <BrandMark size={38} />
-          <div className="min-w-0">
-            <div className="text-sm font-extrabold text-[#1D1618] tracking-tight truncate">
-              M D SALES
-            </div>
-            <div className="text-[11px] text-[#7C7073] truncate">
-              Khurja · Catalogue
+      <aside className="hidden md:flex md:flex-col md:w-64 lg:w-72 md:shrink-0 bg-white border-r border-surface-border md:sticky md:top-0 md:h-screen">
+        <div className="px-5 py-4 border-b border-surface-divider space-y-3.5">
+          <div className="flex items-center gap-3">
+            <BrandMark size={38} />
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold text-ink tracking-tight truncate">
+                M D SALES
+              </div>
+              <div className="text-[11px] text-ink-muted truncate">
+                Khurja · {WORKSPACE_META[workspace].name}
+              </div>
             </div>
           </div>
+          <WorkspaceSwitcher
+            workspace={workspace}
+            onChange={handleSwitchWorkspace}
+            counts={workspaceCounts}
+            variant="sidebar"
+          />
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
@@ -459,14 +579,14 @@ function AppShell() {
                 onClick={() => setView(item.id)}
                 className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-semibold flex items-center gap-3 transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#6B1228] text-white'
-                    : 'text-[#584E51] hover:bg-[#FDF5F7] hover:text-[#6B1228]'
+                    ? 'bg-brand text-white'
+                    : 'text-ink-secondary hover:bg-brand-tint hover:text-brand'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="truncate">{item.label}</span>
                 {item.id === 'quotation' && draft.items.length > 0 && (
-                  <span className={`ml-auto text-xs font-mono tabular-nums ${active ? 'text-[#F8D8DF]' : 'text-[#6B1228]'}`}>
+                  <span className={`ml-auto text-xs font-mono tabular-nums ${active ? 'text-brand-badge' : 'text-brand'}`}>
                     {draft.items.length}
                   </span>
                 )}
@@ -475,8 +595,8 @@ function AppShell() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#EFEAEA] text-[11px] text-[#7C7073] space-y-0.5">
-          <div className="font-semibold text-[#1D1618] truncate">{user.displayName || user.email}</div>
+        <div className="p-4 border-t border-surface-divider text-[11px] text-ink-muted space-y-0.5">
+          <div className="font-semibold text-ink truncate">{user.displayName || user.email}</div>
           <div className="truncate font-mono">{isAdminUser ? 'Admin' : 'Staff'}</div>
         </div>
       </aside>
@@ -484,40 +604,49 @@ function AppShell() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Compact Mobile Top Bar */}
-        <header className="md:hidden sticky top-0 z-30 h-14 px-4 bg-white/95 backdrop-blur-md border-b border-[#E5DFE0] flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setView('dashboard')}
-            className="flex items-center gap-2.5 min-w-0 cursor-pointer"
-          >
-            <BrandMark size={30} />
-            <span className="text-sm font-extrabold text-[#1D1618] truncate">
-              M D SALES CORPORATION
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={handleStartNewQuotation}
-            className="min-h-[36px] px-3 rounded-lg bg-[#6B1228] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            New Quote
-          </button>
+        <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-surface-border">
+          <div className="h-12 px-4 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setView('dashboard')}
+              className="flex items-center gap-2 min-w-0 cursor-pointer"
+            >
+              <BrandMark size={26} />
+              <span className="text-sm font-extrabold text-ink truncate">
+                M D SALES CORPORATION
+              </span>
+            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <PWAInstallButton variant="compact" label="Install" />
+            </div>
+          </div>
+          <div className="px-4 pb-2">
+            <WorkspaceSwitcher
+              workspace={workspace}
+              onChange={handleSwitchWorkspace}
+              counts={workspaceCounts}
+              variant="bar"
+            />
+          </div>
         </header>
 
         <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 lg:p-8 pb-24 md:pb-10">
           {loadingData && products.length === 0 && categories.length === 0 ? (
-            <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#7C7073]">
-              <Loader2 className="w-7 h-7 animate-spin text-[#6B1228]" />
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-ink-muted">
+              <Loader2 className="w-7 h-7 animate-spin text-brand" />
               <span className="text-sm">Loading M D Sales workspace...</span>
             </div>
           ) : (
             <>
               {view === 'dashboard' && (
                 <DashboardView
-                  categories={categories}
-                  products={products}
-                  quotations={quotations}
-                  imageCount={Object.keys(imagesById).length}
+                  workspace={workspace}
+                  workspaceCounts={workspaceCounts}
+                  onSwitchWorkspace={handleSwitchWorkspace}
+                  categories={workspaceCategories}
+                  products={workspaceProducts}
+                  quotations={workspaceQuotations}
+                  imageCount={workspaceImageCount}
                   seedingCategories={seedingCategories}
                   onNavigate={setView}
                   onStartNewQuotation={handleStartNewQuotation}
@@ -527,8 +656,9 @@ function AppShell() {
               )}
               {view === 'catalogue' && (
                 <CatalogueView
-                  categories={categories}
-                  products={products}
+                  workspace={workspace}
+                  categories={workspaceCategories}
+                  products={workspaceProducts}
                   imagesById={imagesById}
                   selectedProductCounts={selectedProductCounts}
                   totalSelectedItems={draft.items.length}
@@ -541,9 +671,11 @@ function AppShell() {
               )}
               {view === 'upload' && (
                 <UploadPriceListView
-                  categories={categories}
-                  products={products}
-                  importLogs={importLogs}
+                  key={workspace}
+                  workspace={workspace}
+                  categories={workspaceCategories}
+                  products={workspaceProducts}
+                  importLogs={workspaceImportLogs}
                   ownerId={user.uid}
                   userEmail={user.email || ''}
                   onCategoriesUpdated={setCategories}
@@ -553,7 +685,7 @@ function AppShell() {
               )}
               {view === 'images' && (
                 <ImageZipUploadView
-                  products={products}
+                  products={workspaceProducts}
                   imagesById={imagesById}
                   ownerId={user.uid}
                   onRefresh={loadAllData}
@@ -562,8 +694,9 @@ function AppShell() {
               )}
               {view === 'categories' && (
                 <CategoriesView
-                  categories={categories}
-                  products={products}
+                  workspace={workspace}
+                  categories={workspaceCategories}
+                  products={workspaceProducts}
                   ownerId={user.uid}
                   seeding={seedingCategories}
                   onSeedDefaults={handleSeedCategories}
@@ -573,8 +706,9 @@ function AppShell() {
               )}
               {view === 'products' && (
                 <ProductsManageView
-                  categories={categories}
-                  products={products}
+                  workspace={workspace}
+                  categories={workspaceCategories}
+                  products={workspaceProducts}
                   imagesById={imagesById}
                   ownerId={user.uid}
                   userEmail={user.email || ''}
@@ -584,10 +718,11 @@ function AppShell() {
               )}
               {view === 'quotation' && (
                 <QuotationGeneratorView
+                  workspace={workspace}
                   draft={draft}
                   setDraft={setDraft}
-                  categories={categories}
-                  products={products}
+                  categories={workspaceCategories}
+                  products={workspaceProducts}
                   imagesById={imagesById}
                   settings={settings}
                   ownerId={user.uid}
@@ -602,7 +737,8 @@ function AppShell() {
               )}
               {view === 'saved' && (
                 <SavedQuotationsView
-                  quotations={quotations}
+                  workspace={workspace}
+                  quotations={workspaceQuotations}
                   settings={settings}
                   imagesById={imagesById}
                   onEditQuotation={(q) => handleOpenQuotation(q, false)}
@@ -632,7 +768,7 @@ function AppShell() {
       </div>
 
       {/* Mobile Sticky Bottom Tab Bar (Thumb Zone) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5DFE0] pb-safe">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-surface-border pb-safe">
         <div className="grid grid-cols-5 h-16 items-center">
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
@@ -643,13 +779,13 @@ function AppShell() {
                 type="button"
                 onClick={() => setView(tab.id)}
                 className={`relative h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-                  active ? 'text-[#6B1228]' : 'text-[#7C7073]'
+                  active ? 'text-brand' : 'text-ink-muted'
                 }`}
               >
                 <Icon className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
                 <span className="text-[10px] font-semibold tracking-tight">{tab.label}</span>
                 {tab.id === 'quotation' && draft.items.length > 0 && (
-                  <span className="absolute top-1.5 right-[22%] min-w-[16px] h-4 px-1 rounded-full bg-[#6B1228] text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                  <span className="absolute top-1.5 right-[22%] min-w-[16px] h-4 px-1 rounded-full bg-brand text-white text-[9px] font-mono font-bold flex items-center justify-center">
                     {draft.items.length}
                   </span>
                 )}

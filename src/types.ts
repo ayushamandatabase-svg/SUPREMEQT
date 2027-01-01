@@ -11,6 +11,8 @@ export type AppView =
   | 'products'
   | 'settings';
 
+export type BrandWorkspace = 'supreme' | 'apollo';
+
 export type DiscountApplicationMode = 'category_only' | 'replace' | 'additional';
 export type IndividualDiscountMode = 'none' | 'percent' | 'amount';
 export type GstSupplyType = 'intra' | 'inter';
@@ -24,6 +26,7 @@ export interface Category {
   defaultDiscountPercent: number;
   sortOrder: number;
   isActive: boolean;
+  workspaceId?: BrandWorkspace;
   ownerId: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -45,6 +48,7 @@ export interface Product {
   imageId: string;
   imageUrl: string;
   isActive: boolean;
+  workspaceId?: BrandWorkspace;
   ownerId: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -137,6 +141,7 @@ export interface QuotationRecord {
   notes: string;
   terms: string;
   categoryDiscounts: Record<string, number>;
+  workspaceId?: BrandWorkspace;
   ownerId: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -171,6 +176,7 @@ export interface ImportLog {
   skippedCount: number;
   errorCount: number;
   summary: string;
+  workspaceId?: BrandWorkspace;
   ownerId: string;
   createdAt?: Timestamp;
 }

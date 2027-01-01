@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { amountInIndianWords, formatPdfCurrency } from './calculations';
-import { formatDisplayDate } from './constants';
+import { formatDisplayDate, getWorkspaceId, WORKSPACE_META } from './constants';
 import type {
   BusinessSettings,
   ProductImage,
@@ -10,8 +10,6 @@ import type {
   QuotationRecord,
 } from '../types';
 
-const MAROON: [number, number, number] = [107, 18, 40]; // #6B1228
-const MAROON_LIGHT: [number, number, number] = [248, 232, 236]; // #F8E8EC
 const DARK_INK: [number, number, number] = [29, 22, 24];
 const MUTED_INK: [number, number, number] = [95, 84, 88];
 const BORDER_GREY: [number, number, number] = [225, 219, 220];
@@ -24,13 +22,16 @@ export function buildQuotationPdf(params: {
   layout: QuotationLayout;
 }): jsPDF {
   const { quotation, items, settings, imagesById, layout } = params;
+  const wsMeta = WORKSPACE_META[getWorkspaceId(quotation.workspaceId)];
+  const ACCENT = wsMeta.rgb;
+  const ACCENT_LIGHT = wsMeta.rgbLight;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 12;
 
-  // Top maroon brand strip
-  doc.setFillColor(...MAROON);
+  // Top brand strip
+  doc.setFillColor(...ACCENT);
   doc.rect(0, 0, pageWidth, 4, 'F');
 
   let y = 11;
@@ -47,7 +48,7 @@ export function buildQuotationPdf(params: {
   }
 
   // Business Name & Address
-  doc.setTextColor(...MAROON);
+  doc.setTextColor(...ACCENT);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
   doc.text(settings.businessName || 'M D SALES CORPORATION', textStartX, y + 6);
@@ -72,23 +73,28 @@ export function buildQuotationPdf(params: {
   }
 
   // Right side: QUOTATION badge text
-  doc.setTextColor(...MAROON);
+  doc.setTextColor(...ACCENT);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.text('QUOTATION', pageWidth - margin, y + 6, { align: 'right' });
 
-  doc.setTextColor(...DARK_INK);
-  doc.setFontSize(8.8);
+  doc.setFontSize(7.8);
   doc.setFont('helvetica', 'bold');
-  doc.text(`No: ${quotation.quotationNumber}`, pageWidth - margin, y + 11.5, { align: 'right' });
+  doc.setTextColor(...ACCENT);
+  doc.text(wsMeta.catalogueTitle.toUpperCase(), pageWidth - margin, y + 10.2, { align: 'right' });
+
+  doc.setTextColor(...DARK_INK);
+  doc.setFontSize(8.6);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`No: ${quotation.quotationNumber}`, pageWidth - margin, y + 14.8, { align: 'right' });
   doc.setFont('helvetica', 'normal');
-  doc.text(`Date: ${formatDisplayDate(quotation.quotationDate)}`, pageWidth - margin, y + 16, { align: 'right' });
+  doc.text(`Date: ${formatDisplayDate(quotation.quotationDate)}`, pageWidth - margin, y + 19, { align: 'right' });
   if (quotation.validity) {
-    doc.text(`Validity: ${quotation.validity}`, pageWidth - margin, y + 20.5, { align: 'right' });
+    doc.text(`Validity: ${quotation.validity}`, pageWidth - margin, y + 23.2, { align: 'right' });
   }
 
-  y = Math.max(y + 27, y + 21 + addrLines.length * 4);
-  doc.setDrawColor(...MAROON);
+  y = Math.max(y + 28, y + 22 + addrLines.length * 4);
+  doc.setDrawColor(...ACCENT);
   doc.setLineWidth(0.5);
   doc.line(margin, y, pageWidth - margin, y);
   y += 5;
@@ -192,7 +198,7 @@ export function buildQuotationPdf(params: {
     body: tableBody,
     theme: 'grid',
     headStyles: {
-      fillColor: MAROON,
+      fillColor: ACCENT,
       textColor: [255, 255, 255],
       fontSize: 8,
       fontStyle: 'bold',
@@ -356,12 +362,12 @@ export function buildQuotationPdf(params: {
   });
 
   // Grand Total row
-  doc.setFillColor(...MAROON_LIGHT);
+  doc.setFillColor(...ACCENT_LIGHT);
   doc.rect(totalsX, ty, totalsW, 9, 'F');
-  doc.setDrawColor(...MAROON);
+  doc.setDrawColor(...ACCENT);
   doc.setLineWidth(0.4);
   doc.rect(totalsX, ty, totalsW, 9, 'S');
-  doc.setTextColor(...MAROON);
+  doc.setTextColor(...ACCENT);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.text('GRAND TOTAL', totalsX + 3, ty + 6);
@@ -429,8 +435,9 @@ export function buildWhatsAppSummaryMessage(
   quotation: QuotationRecord,
   settings: BusinessSettings,
 ): string {
+  const wsMeta = WORKSPACE_META[getWorkspaceId(quotation.workspaceId)];
   const lines = [
-    `*${settings.businessName || 'M D SALES CORPORATION'}*`,
+    `*${settings.businessName || 'M D SALES CORPORATION'}* (${wsMeta.name})`,
     `Quotation No: ${quotation.quotationNumber}`,
     `Date: ${formatDisplayDate(quotation.quotationDate)}`,
     `Customer: ${quotation.customerName}`,

@@ -8,6 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { extractImagesFromZip, type ExtractedZipImage } from '../lib/imageUtils';
+import { searchProducts } from '../lib/searchUtils';
 import { deleteProductImage, saveProductImage } from '../lib/db';
 import { ProductThumb } from './ui/ProductThumb';
 import type { Product, ProductImage } from '../types';
@@ -41,29 +42,11 @@ export function ImageZipUploadView({
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
   const pickerMatches = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    return products
-      .filter((p) => {
-        if (!q) return true;
-        return (
-          p.name.toLowerCase().includes(q) ||
-          p.size.toLowerCase().includes(q) ||
-          p.code.toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 25);
+    return searchProducts(products, pickerSearch).slice(0, 25);
   }, [products, pickerSearch]);
 
   const libraryProducts = useMemo(() => {
-    const q = librarySearch.trim().toLowerCase();
-    return products.filter((p) => {
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.size.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q)
-      );
-    });
+    return searchProducts(products, librarySearch);
   }, [products, librarySearch]);
 
   const handleZipSelected = async (file: File | undefined) => {
@@ -152,10 +135,10 @@ export function ImageZipUploadView({
 
   return (
     <div className="space-y-5 pb-12">
-      <section className="bg-white border border-[#E5DFE0] rounded-2xl p-5 space-y-4">
+      <section className="bg-white border border-surface-border rounded-2xl p-5 space-y-4">
         <div>
-          <h1 className="text-xl font-bold text-[#1D1618] mb-1">Upload Product Images (ZIP)</h1>
-          <p className="text-sm text-[#584E51]">
+          <h1 className="text-xl font-bold text-ink mb-1">Upload Product Images (ZIP)</h1>
+          <p className="text-sm text-ink-secondary">
             Upload a ZIP folder containing JPG, PNG, or WEBP photographs. Images are automatically compressed for fast mobile loading and matched by filename or product code. Unmatched photos are never randomly assigned.
           </p>
         </div>
@@ -172,7 +155,7 @@ export function ImageZipUploadView({
             type="button"
             disabled={extracting}
             onClick={() => zipInputRef.current?.click()}
-            className="min-h-[46px] px-5 rounded-xl bg-[#6B1228] text-white text-sm font-semibold hover:bg-[#520D1F] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            className="min-h-[46px] px-5 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
           >
             {extracting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
             {extracting ? 'Processing ZIP...' : 'Upload Images ZIP File'}
@@ -183,7 +166,7 @@ export function ImageZipUploadView({
               type="button"
               disabled={saving}
               onClick={saveAllMatched}
-              className="min-h-[46px] px-5 rounded-xl border border-[#6B1228] bg-[#F8E8EC] text-[#6B1228] text-sm font-semibold hover:bg-[#F2D5DC] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              className="min-h-[46px] px-5 rounded-xl border border-brand bg-brand-soft text-brand text-sm font-semibold hover:bg-brand-soft-hover inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               {saving ? 'Saving images...' : `Save ${matchedItems.length} Matched Images`}
@@ -192,13 +175,13 @@ export function ImageZipUploadView({
         </div>
 
         {extracting && progressText && (
-          <div className="text-xs font-medium text-[#6B1228] bg-[#FDF5F7] border border-[#EBCAD3] rounded-xl px-4 py-2.5">
+          <div className="text-xs font-medium text-brand bg-brand-tint border border-brand-border rounded-xl px-4 py-2.5">
             {progressText}
           </div>
         )}
 
         {skippedFiles.length > 0 && (
-          <div className="text-xs text-[#7C7073]">
+          <div className="text-xs text-ink-muted">
             Skipped non-image files: {skippedFiles.slice(0, 6).join(', ')}
             {skippedFiles.length > 6 ? ` +${skippedFiles.length - 6} more` : ''}
           </div>
@@ -206,12 +189,12 @@ export function ImageZipUploadView({
       </section>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[#F2EFEF] rounded-xl w-fit">
+      <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-xl w-fit">
         <button
           type="button"
           onClick={() => setTab('matched')}
           className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer ${
-            tab === 'matched' ? 'bg-white text-[#1D1618] shadow-sm' : 'text-[#584E51]'
+            tab === 'matched' ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary'
           }`}
         >
           Matched ({matchedItems.length})
@@ -220,7 +203,7 @@ export function ImageZipUploadView({
           type="button"
           onClick={() => setTab('unmatched')}
           className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer ${
-            tab === 'unmatched' ? 'bg-white text-[#1D1618] shadow-sm' : 'text-[#584E51]'
+            tab === 'unmatched' ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary'
           }`}
         >
           Unmatched ({unmatchedItems.length})
@@ -229,7 +212,7 @@ export function ImageZipUploadView({
           type="button"
           onClick={() => setTab('library')}
           className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer ${
-            tab === 'library' ? 'bg-white text-[#1D1618] shadow-sm' : 'text-[#584E51]'
+            tab === 'library' ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary'
           }`}
         >
           Catalogue Photos ({products.filter((p) => p.imageId).length})
@@ -239,26 +222,26 @@ export function ImageZipUploadView({
       {tab === 'matched' && (
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {matchedItems.length === 0 ? (
-            <div className="sm:col-span-2 lg:col-span-3 bg-white border border-[#E5DFE0] rounded-2xl p-8 text-center text-sm text-[#7C7073]">
+            <div className="sm:col-span-2 lg:col-span-3 bg-white border border-surface-border rounded-2xl p-8 text-center text-sm text-ink-muted">
               Upload a ZIP file to preview auto-matched product photographs here.
             </div>
           ) : (
             matchedItems.map((item) => {
               const p = item.matchedProductId ? productMap.get(item.matchedProductId) : null;
               return (
-                <div key={item.id} className="bg-white border border-[#E5DFE0] rounded-2xl p-3.5 space-y-3">
+                <div key={item.id} className="bg-white border border-surface-border rounded-2xl p-3.5 space-y-3">
                   <div className="flex gap-3">
                     <img
                       src={item.compressed.dataUrl}
                       alt={item.filename}
-                      className="w-16 h-16 rounded-xl object-cover border border-[#E5DFE0] shrink-0"
+                      className="w-16 h-16 rounded-xl object-cover border border-surface-border shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-mono text-[#7C7073] truncate">{item.filename}</div>
-                      <div className="text-sm font-bold text-[#1D1618] mt-0.5 truncate">
+                      <div className="text-xs font-mono text-ink-muted truncate">{item.filename}</div>
+                      <div className="text-sm font-bold text-ink mt-0.5 truncate">
                         {p?.name || 'Product'}
                       </div>
-                      <div className="text-xs text-[#6B1228] mt-0.5">
+                      <div className="text-xs text-brand mt-0.5">
                         {item.matchReason} · {Math.round(item.compressed.sizeBytes / 1024)}KB
                       </div>
                     </div>
@@ -267,14 +250,14 @@ export function ImageZipUploadView({
                     <button
                       type="button"
                       onClick={() => setAssigningItemId(item.id)}
-                      className="flex-1 min-h-[36px] rounded-lg border border-[#E5DFE0] text-xs font-semibold text-[#1D1618] hover:bg-[#F2EFEF] cursor-pointer"
+                      className="flex-1 min-h-[36px] rounded-lg border border-surface-border text-xs font-semibold text-ink hover:bg-surface-muted cursor-pointer"
                     >
                       Change
                     </button>
                     <button
                       type="button"
                       onClick={() => assignProduct(item.id, null)}
-                      className="min-h-[36px] px-3 rounded-lg border border-[#E5DFE0] text-xs font-semibold text-[#584E51] hover:bg-[#FDF5F7] hover:text-[#8E152B] cursor-pointer"
+                      className="min-h-[36px] px-3 rounded-lg border border-surface-border text-xs font-semibold text-ink-secondary hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer"
                     >
                       Unmatch
                     </button>
@@ -289,22 +272,22 @@ export function ImageZipUploadView({
       {tab === 'unmatched' && (
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {unmatchedItems.length === 0 ? (
-            <div className="sm:col-span-2 lg:col-span-3 bg-white border border-[#E5DFE0] rounded-2xl p-8 text-center text-sm text-[#7C7073]">
+            <div className="sm:col-span-2 lg:col-span-3 bg-white border border-surface-border rounded-2xl p-8 text-center text-sm text-ink-muted">
               No unmatched images.
             </div>
           ) : (
             unmatchedItems.map((item) => (
-              <div key={item.id} className="bg-white border border-[#E5DFE0] rounded-2xl p-3.5 space-y-3">
+              <div key={item.id} className="bg-white border border-surface-border rounded-2xl p-3.5 space-y-3">
                 <div className="flex gap-3">
                   <img
                     src={item.compressed.dataUrl}
                     alt={item.filename}
-                    className="w-16 h-16 rounded-xl object-cover border border-[#E5DFE0] shrink-0"
+                    className="w-16 h-16 rounded-xl object-cover border border-surface-border shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold text-[#1D1618] truncate">{item.baseName}</div>
-                    <div className="text-xs text-[#7C7073] font-mono truncate">{item.filename}</div>
-                    <div className="text-xs text-[#8E152B] mt-0.5">
+                    <div className="text-sm font-bold text-ink truncate">{item.baseName}</div>
+                    <div className="text-xs text-ink-muted font-mono truncate">{item.filename}</div>
+                    <div className="text-xs text-[#B91C1C] mt-0.5">
                       Not matched · {Math.round(item.compressed.sizeBytes / 1024)}KB
                     </div>
                   </div>
@@ -313,7 +296,7 @@ export function ImageZipUploadView({
                   <button
                     type="button"
                     onClick={() => setAssigningItemId(item.id)}
-                    className="flex-1 min-h-[38px] rounded-lg bg-[#6B1228] text-white text-xs font-semibold hover:bg-[#520D1F] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 min-h-[38px] rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-dark inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
                     Assign to Product
@@ -322,7 +305,7 @@ export function ImageZipUploadView({
                     type="button"
                     aria-label="Discard image"
                     onClick={() => setItems((prev) => prev.filter((x) => x.id !== item.id))}
-                    className="min-h-[38px] px-3 rounded-lg border border-[#E5DFE0] text-[#7C7073] hover:text-[#8E152B] cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-lg border border-surface-border text-ink-muted hover:text-[#B91C1C] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -334,20 +317,20 @@ export function ImageZipUploadView({
       )}
 
       {tab === 'library' && (
-        <section className="bg-white border border-[#E5DFE0] rounded-2xl overflow-hidden">
-          <div className="p-4 border-b border-[#E5DFE0]">
+        <section className="bg-white border border-surface-border rounded-2xl overflow-hidden">
+          <div className="p-4 border-b border-surface-border">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#7C7073] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={librarySearch}
                 onChange={(e) => setLibrarySearch(e.target.value)}
                 placeholder="Search catalogue products..."
-                className="w-full min-h-[42px] pl-10 pr-3 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm"
+                className="w-full min-h-[42px] pl-10 pr-3 rounded-xl border border-surface-border bg-canvas text-sm"
               />
             </div>
           </div>
-          <div className="divide-y divide-[#EFEAEA] max-h-[55vh] overflow-y-auto">
+          <div className="divide-y divide-surface-divider max-h-[55vh] overflow-y-auto">
             {libraryProducts.slice(0, 80).map((product) => (
               <div key={product.id} className="px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
@@ -360,8 +343,8 @@ export function ImageZipUploadView({
                     iconClassName="w-5 h-5"
                   />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#1D1618] truncate">{product.name}</div>
-                    <div className="text-xs text-[#7C7073]">
+                    <div className="text-sm font-bold text-ink truncate">{product.name}</div>
+                    <div className="text-xs text-ink-muted">
                       {product.size || product.categoryName} {product.imageId ? '· Has photo' : '· No photo'}
                     </div>
                   </div>
@@ -370,7 +353,7 @@ export function ImageZipUploadView({
                   <button
                     type="button"
                     onClick={() => handleDeleteExistingImage(product)}
-                    className="min-h-[36px] px-3 rounded-lg border border-[#E5DFE0] text-xs font-semibold text-[#8E152B] hover:bg-[#FDF5F7] cursor-pointer shrink-0"
+                    className="min-h-[36px] px-3 rounded-lg border border-surface-border text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer shrink-0"
                   >
                     Remove
                   </button>
@@ -384,45 +367,45 @@ export function ImageZipUploadView({
       {/* Manual Assignment Picker Modal */}
       {assigningItemId && (
         <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-[#E5DFE0] shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
-            <div className="p-4 border-b border-[#E5DFE0]">
-              <h3 className="text-base font-bold text-[#1D1618] mb-2">Assign Image to Product</h3>
+          <div className="w-full max-w-md bg-white rounded-2xl border border-surface-border shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
+            <div className="p-4 border-b border-surface-border">
+              <h3 className="text-base font-bold text-ink mb-2">Assign Image to Product</h3>
               <input
                 type="text"
                 value={pickerSearch}
                 onChange={(e) => setPickerSearch(e.target.value)}
                 placeholder="Search by product name, size, or code..."
                 autoFocus
-                className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm"
+                className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border bg-canvas text-sm"
               />
             </div>
-            <div className="overflow-y-auto divide-y divide-[#EFEAEA] flex-1">
+            <div className="overflow-y-auto divide-y divide-surface-divider flex-1">
               {pickerMatches.length === 0 ? (
-                <div className="p-6 text-center text-sm text-[#7C7073]">No matching products found.</div>
+                <div className="p-6 text-center text-sm text-ink-muted">No matching products found.</div>
               ) : (
                 pickerMatches.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => assignProduct(assigningItemId, p.id)}
-                    className="w-full px-4 py-3 text-left hover:bg-[#FDF5F7] transition-colors cursor-pointer"
+                    className="w-full px-4 py-3 text-left hover:bg-brand-tint transition-colors cursor-pointer"
                   >
-                    <div className="text-sm font-semibold text-[#1D1618]">{p.name}</div>
-                    <div className="text-xs text-[#7C7073]">
+                    <div className="text-sm font-semibold text-ink">{p.name}</div>
+                    <div className="text-xs text-ink-muted">
                       {[p.size, p.categoryName, p.code].filter(Boolean).join(' · ')}
                     </div>
                   </button>
                 ))
               )}
             </div>
-            <div className="p-3 border-t border-[#E5DFE0]">
+            <div className="p-3 border-t border-surface-border">
               <button
                 type="button"
                 onClick={() => {
                   setAssigningItemId(null);
                   setPickerSearch('');
                 }}
-                className="w-full min-h-[42px] rounded-xl border border-[#E5DFE0] text-sm font-semibold text-[#1D1618] hover:bg-[#F2EFEF] cursor-pointer"
+                className="w-full min-h-[42px] rounded-xl border border-surface-border text-sm font-semibold text-ink hover:bg-surface-muted cursor-pointer"
               >
                 Cancel
               </button>

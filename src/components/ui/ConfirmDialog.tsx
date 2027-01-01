@@ -17,10 +17,10 @@ export function ToastBanner({
 
   const tone =
     toast.type === 'success'
-      ? 'bg-[#1D1618] text-white border-[#3A2E31]'
+      ? 'bg-ink text-white border-ink-soft'
       : toast.type === 'error'
-        ? 'bg-[#6B1228] text-white border-[#520D1F]'
-        : 'bg-white text-[#1D1618] border-[#E5DFE0] shadow-lg';
+        ? 'bg-brand text-white border-brand-dark'
+        : 'bg-white text-ink border-surface-border shadow-lg';
 
   const Icon = toast.type === 'success' ? CheckCircle2 : toast.type === 'error' ? AlertTriangle : Info;
 
@@ -68,15 +68,15 @@ export function ConfirmDialog({
 
   return (
     <div className="fixed inset-0 z-[65] bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-2xl border border-[#E5DFE0] shadow-xl p-5">
-        <h3 className="text-lg font-bold text-[#1D1618] mb-1.5">{title}</h3>
-        <p className="text-sm text-[#584E51] leading-relaxed mb-5">{description}</p>
+      <div className="w-full max-w-sm bg-white rounded-2xl border border-surface-border shadow-xl p-5">
+        <h3 className="text-lg font-bold text-ink mb-1.5">{title}</h3>
+        <p className="text-sm text-ink-secondary leading-relaxed mb-5">{description}</p>
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="min-h-[44px] px-4 rounded-xl border border-[#E5DFE0] bg-white text-[#1D1618] text-sm font-semibold hover:bg-[#F2EFEF] transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] px-4 rounded-xl border border-surface-border bg-white text-ink text-sm font-semibold hover:bg-surface-muted transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -85,7 +85,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={onConfirm}
             className={`min-h-[44px] px-4 rounded-xl text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
-              destructive ? 'bg-[#8E152B] hover:bg-[#6B1228]' : 'bg-[#6B1228] hover:bg-[#520D1F]'
+              destructive ? 'bg-[#B91C1C] hover:bg-[#991B1B]' : 'bg-brand hover:bg-brand-dark'
             }`}
           >
             {busy ? 'Please wait...' : confirmLabel}

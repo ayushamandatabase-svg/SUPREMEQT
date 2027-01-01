@@ -23,6 +23,7 @@ import {
 } from './constants';
 import type {
   AdminUser,
+  BrandWorkspace,
   BusinessSettings,
   Category,
   ImportLog,
@@ -223,23 +224,28 @@ export async function listCategories(): Promise<Category[]> {
   }
 }
 
-export async function seedDefaultCategories(ownerId: string, existing: Category[]): Promise<Category[]> {
+export async function seedDefaultCategories(
+  ownerId: string,
+  existing: Category[],
+  workspaceId: BrandWorkspace = 'supreme',
+): Promise<Category[]> {
   const existingSlugs = new Set(existing.map((c) => c.slug));
   const missing = DEFAULT_CATEGORY_NAMES.filter((name) => !existingSlugs.has(slugify(name)));
-  if (missing.length === 0) return existing;
+  if (missing.length === 0) return listCategories();
 
   try {
     const batch = writeBatch(db);
     let nextOrder = existing.length > 0 ? Math.max(...existing.map((c) => c.sortOrder || 0)) + 1 : 1;
     for (const name of missing) {
       const slug = slugify(name);
-      const id = `cat-${slug}`.slice(0, 128);
+      const id = (workspaceId === 'apollo' ? `cat-apollo-${slug}` : `cat-${slug}`).slice(0, 128);
       batch.set(doc(db, 'categories', id), {
         name: trunc(name, 80),
         slug,
         defaultDiscountPercent: 0,
         sortOrder: nextOrder++,
         isActive: true,
+        workspaceId,
         ownerId: trunc(ownerId, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -256,10 +262,12 @@ export async function createCategory(params: {
   name: string;
   defaultDiscountPercent: number;
   sortOrder: number;
+  workspaceId?: BrandWorkspace;
   ownerId: string;
 }): Promise<string> {
   const slug = slugify(params.name);
-  const id = safeDocId(`cat-${slug.slice(0, 24)}`);
+  const ws: BrandWorkspace = params.workspaceId === 'apollo' ? 'apollo' : 'supreme';
+  const id = safeDocId(ws === 'apollo' ? `cat-apl-${slug.slice(0, 20)}` : `cat-${slug.slice(0, 24)}`);
   try {
     await setDoc(doc(db, 'categories', id), {
       name: trunc(params.name, 80),
@@ -267,6 +275,7 @@ export async function createCategory(params: {
       defaultDiscountPercent: Math.min(100, nonNeg(params.defaultDiscountPercent)),
       sortOrder: Number.isFinite(params.sortOrder) ? params.sortOrder : 0,
       isActive: true,
+      workspaceId: ws,
       ownerId: trunc(params.ownerId, 128),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -390,6 +399,7 @@ export async function createProduct(
       imageId: trunc(params.imageId, 128),
       imageUrl: trunc(params.imageUrl, 500),
       isActive: Boolean(params.isActive),
+      workspaceId: params.workspaceId === 'apollo' ? 'apollo' : 'supreme',
       ownerId: trunc(params.ownerId, 128),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -546,11 +556,13 @@ export async function bulkImportProducts(params: {
   }>;
   ownerId: string;
   changedBy: string;
+  workspaceId?: BrandWorkspace;
 }): Promise<{ added: number; updated: number; errors: string[] }> {
   const errors: string[] = [];
   let added = 0;
   let updated = 0;
   const CHUNK = 300;
+  const ws: BrandWorkspace = params.workspaceId === 'apollo' ? 'apollo' : 'supreme';
 
   // Commit additions in chunks
   for (let i = 0; i < params.toAdd.length; i += CHUNK) {
@@ -576,6 +588,7 @@ export async function bulkImportProducts(params: {
           imageId: '',
           imageUrl: '',
           isActive: true,
+          workspaceId: ws,
           ownerId: trunc(params.ownerId, 128),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -836,6 +849,7 @@ export async function saveQuotationWithItems(params: {
     if (isNew) {
       await setDoc(qRef, {
         ...headerPayload,
+        workspaceId: params.header.workspaceId === 'apollo' ? 'apollo' : 'supreme',
         ownerId: trunc(params.ownerId, 128),
         createdAt: serverTimestamp(),
       });
@@ -952,6 +966,7 @@ export async function createImportLog(params: Omit<ImportLog, 'id' | 'createdAt'
       skippedCount: nonNeg(params.skippedCount),
       errorCount: nonNeg(params.errorCount),
       summary: trunc(params.summary, 600),
+      workspaceId: params.workspaceId === 'apollo' ? 'apollo' : 'supreme',
       ownerId: trunc(params.ownerId, 128),
       createdAt: serverTimestamp(),
     });

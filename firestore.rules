@@ -61,6 +61,10 @@ service cloud.firestore {
       return (val is int || val is float) && val >= 0;
     }
 
+    function isValidWorkspaceId(val) {
+      return val in ['supreme', 'apollo'];
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints
     // -------------------------------------------------------------------------
@@ -71,7 +75,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'name', 'slug', 'defaultDiscountPercent', 'sortOrder', 'isActive',
-          'ownerId', 'createdAt', 'updatedAt'
+          'workspaceId', 'ownerId', 'createdAt', 'updatedAt'
         ]) &&
         isValidNonEmptyString(data.name, 80) &&
         isValidNonEmptyString(data.slug, 90) &&
@@ -80,6 +84,7 @@ service cloud.firestore {
         data.defaultDiscountPercent <= 100 &&
         (data.sortOrder is int || data.sortOrder is float) &&
         data.isActive is bool &&
+        (!('workspaceId' in data) || isValidWorkspaceId(data.workspaceId)) &&
         isValidNonEmptyString(data.ownerId, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -94,7 +99,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'name', 'normalizedName', 'categoryId', 'categoryName', 'size',
           'brand', 'code', 'mrp', 'purchaseRate', 'sellingRate', 'unit',
-          'imageId', 'imageUrl', 'isActive', 'ownerId', 'createdAt', 'updatedAt'
+          'imageId', 'imageUrl', 'isActive', 'workspaceId', 'ownerId', 'createdAt', 'updatedAt'
         ]) &&
         isValidNonEmptyString(data.name, 180) &&
         isValidNonEmptyString(data.normalizedName, 200) &&
@@ -110,6 +115,7 @@ service cloud.firestore {
         isValidOptionalString(data.imageId, 128) &&
         isValidOptionalString(data.imageUrl, 500) &&
         data.isActive is bool &&
+        (!('workspaceId' in data) || isValidWorkspaceId(data.workspaceId)) &&
         isValidNonEmptyString(data.ownerId, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -176,7 +182,7 @@ service cloud.firestore {
           'categoryDiscountTotal', 'individualDiscountTotal', 'totalDiscount',
           'taxableAmount', 'gstApplicable', 'gstRate', 'gstInclusive', 'gstType',
           'cgstAmount', 'sgstAmount', 'igstAmount', 'totalGstAmount', 'grandTotal',
-          'layout', 'notes', 'terms', 'categoryDiscounts', 'ownerId', 'createdAt', 'updatedAt'
+          'layout', 'notes', 'terms', 'categoryDiscounts', 'workspaceId', 'ownerId', 'createdAt', 'updatedAt'
         ]) &&
         isValidNonEmptyString(data.quotationNumber, 60) &&
         isValidNonEmptyString(data.quotationDate, 20) &&
@@ -209,6 +215,7 @@ service cloud.firestore {
         isValidOptionalString(data.terms, 1500) &&
         data.categoryDiscounts is map &&
         data.categoryDiscounts.size() <= 100 &&
+        (!('workspaceId' in data) || isValidWorkspaceId(data.workspaceId)) &&
         isValidNonEmptyString(data.ownerId, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -301,7 +308,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'fileName', 'fileType', 'totalRows', 'addedCount', 'updatedCount',
-          'skippedCount', 'errorCount', 'summary', 'ownerId', 'createdAt'
+          'skippedCount', 'errorCount', 'summary', 'workspaceId', 'ownerId', 'createdAt'
         ]) &&
         isValidNonEmptyString(data.fileName, 180) &&
         data.fileType in ['pdf', 'xlsx', 'xls', 'csv', 'image'] &&
@@ -311,6 +318,7 @@ service cloud.firestore {
         isNonNegativeNumber(data.skippedCount) &&
         isNonNegativeNumber(data.errorCount) &&
         isValidOptionalString(data.summary, 600) &&
+        (!('workspaceId' in data) || isValidWorkspaceId(data.workspaceId)) &&
         isValidNonEmptyString(data.ownerId, 128) &&
         data.createdAt is timestamp;
     }

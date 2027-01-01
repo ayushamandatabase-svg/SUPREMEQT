@@ -23,7 +23,7 @@ export function ProductThumb({
   if (!src || failed) {
     return (
       <div
-        className={`${className} rounded-xl bg-gradient-to-br from-[#F4EFEF] to-[#EBE3E5] border border-[#E5DFE0] flex items-center justify-center text-[#7C7073] shrink-0`}
+        className={`${className} rounded-xl bg-gradient-to-br from-surface-hover to-surface-hover border border-surface-border flex items-center justify-center text-ink-muted shrink-0`}
         aria-label={alt}
       >
         <Package className={iconClassName} />
@@ -37,7 +37,7 @@ export function ProductThumb({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`${className} rounded-xl object-cover bg-white border border-[#E5DFE0] shrink-0`}
+      className={`${className} rounded-xl object-cover bg-white border border-surface-border shrink-0`}
     />
   );
 }

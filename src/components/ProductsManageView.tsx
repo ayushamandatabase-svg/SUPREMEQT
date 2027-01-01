@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   Clock,
+  Download,
   ImagePlus,
   Pencil,
   Percent,
@@ -12,7 +13,9 @@ import {
   X,
 } from 'lucide-react';
 import { formatINRCompact, round2 } from '../lib/calculations';
-import { UNIT_OPTIONS, formatDisplayDate } from '../lib/constants';
+import { UNIT_OPTIONS, WORKSPACE_META, formatDisplayDate } from '../lib/constants';
+import { downloadSamplePriceListExcel } from '../lib/priceListParser';
+import { searchProducts } from '../lib/searchUtils';
 import {
   bulkUpdateProductRates,
   createProduct,
@@ -25,9 +28,10 @@ import {
 import { compressImageBlob } from '../lib/imageUtils';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ProductThumb } from './ui/ProductThumb';
-import type { Category, Product, ProductHistoryEntry, ProductImage } from '../types';
+import type { BrandWorkspace, Category, Product, ProductHistoryEntry, ProductImage } from '../types';
 
 export function ProductsManageView({
+  workspace,
   categories,
   products,
   imagesById,
@@ -36,6 +40,7 @@ export function ProductsManageView({
   onRefresh,
   onNotify,
 }: {
+  workspace: BrandWorkspace;
   categories: Category[];
   products: Product[];
   imagesById: Record<string, ProductImage>;
@@ -44,6 +49,7 @@ export function ProductsManageView({
   onRefresh: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
+  const wsMeta = WORKSPACE_META[workspace];
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
@@ -77,17 +83,11 @@ export function ProductsManageView({
   const [historyLoading, setHistoryLoading] = useState(false);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      if (catFilter !== 'all' && p.categoryId !== catFilter) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.size.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q)
-      );
-    });
+    const scoped =
+      catFilter === 'all'
+        ? products
+        : products.filter((p) => p.categoryId === catFilter);
+    return searchProducts(scoped, search);
   }, [products, catFilter, search]);
 
   const openAdd = () => {
@@ -95,7 +95,7 @@ export function ProductsManageView({
     setName('');
     setCategoryId(categories[0]?.id || '');
     setSize('');
-    setBrand('');
+    setBrand(wsMeta.name);
     setCode('');
     setMrp('0');
     setPurchaseRate('0');
@@ -152,9 +152,10 @@ export function ProductsManageView({
           ...payload,
           imageId: '',
           imageUrl: '',
+          workspaceId: workspace,
           ownerId,
         });
-        onNotify('success', 'Product added to catalogue.');
+        onNotify('success', `Product added to ${wsMeta.name} catalogue.`);
       }
       setShowForm(false);
       await onRefresh();
@@ -256,25 +257,36 @@ export function ProductsManageView({
 
   return (
     <div className="space-y-4 pb-12">
-      <section className="bg-white border border-[#E5DFE0] rounded-2xl p-4 sm:p-5 space-y-3">
+      <section className="bg-white border border-surface-border rounded-2xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-[#1D1618]">Manage Products</h1>
-            <p className="text-xs text-[#7C7073] tabular-nums">{products.length} total products</p>
+            <h1 className="text-xl font-bold text-ink">Manage {wsMeta.name} Products</h1>
+            <p className="text-xs text-ink-muted tabular-nums">{products.length} total {wsMeta.name} products</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setShowBulkModal(true)}
-              className="min-h-[42px] px-4 rounded-xl border border-[#E5DFE0] bg-white text-[#1D1618] text-xs font-semibold hover:bg-[#F2EFEF] inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => {
+                downloadSamplePriceListExcel(workspace);
+                onNotify('success', `Downloaded ${wsMeta.name}-Sample-Catalogue.xlsx`);
+              }}
+              className="min-h-[42px] px-3.5 rounded-xl border border-surface-border bg-white text-ink text-xs font-semibold hover:bg-surface-muted inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Percent className="w-4 h-4 text-[#6B1228]" />
+              <Download className="w-4 h-4 text-brand" />
+              Sample Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBulkModal(true)}
+              className="min-h-[42px] px-4 rounded-xl border border-surface-border bg-white text-ink text-xs font-semibold hover:bg-surface-muted inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Percent className="w-4 h-4 text-brand" />
               Bulk Edit Rates
             </button>
             <button
               type="button"
               onClick={openAdd}
-              className="min-h-[42px] px-4 rounded-xl bg-[#6B1228] text-white text-xs font-semibold hover:bg-[#520D1F] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[42px] px-4 rounded-xl bg-brand text-white text-xs font-semibold hover:bg-brand-dark inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Add Product
@@ -284,19 +296,19 @@ export function ProductsManageView({
 
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#7C7073] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, size, brand, or code..."
-              className="w-full min-h-[44px] pl-10 pr-3 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm"
+              placeholder="Search any order (e.g. 25 elbow, brand, code)..."
+              className="w-full min-h-[44px] pl-10 pr-3 rounded-xl border border-surface-border bg-canvas text-sm"
             />
           </div>
           <select
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
-            className="min-h-[44px] px-3 rounded-xl border border-[#E5DFE0] bg-[#FAF8F8] text-sm"
+            className="min-h-[44px] px-3 rounded-xl border border-surface-border bg-canvas text-sm"
           >
             <option value="all">All Categories</option>
             {categories.map((c) => (
@@ -308,15 +320,15 @@ export function ProductsManageView({
         </div>
       </section>
 
-      <section className="bg-white border border-[#E5DFE0] rounded-2xl overflow-hidden">
+      <section className="bg-white border border-surface-border rounded-2xl overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-[#7C7073]">
+          <div className="p-8 text-center text-sm text-ink-muted">
             No products found. Add a product manually or upload a price list.
           </div>
         ) : (
-          <div className="divide-y divide-[#EFEAEA]">
+          <div className="divide-y divide-surface-divider">
             {filtered.slice(0, 150).map((p) => (
-              <div key={p.id} className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${!p.isActive ? 'opacity-60 bg-[#FAF8F8]' : ''}`}>
+              <div key={p.id} className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${!p.isActive ? 'opacity-60 bg-canvas' : ''}`}>
                 <div className="flex items-center gap-3 min-w-0">
                   <ProductThumb
                     imageId={p.imageId}
@@ -327,15 +339,15 @@ export function ProductsManageView({
                     iconClassName="w-5 h-5"
                   />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#1D1618] truncate">
-                      {p.name} {!p.isActive && <span className="text-xs font-normal text-[#8E152B]">(Inactive)</span>}
+                    <div className="text-sm font-bold text-ink truncate">
+                      {p.name} {!p.isActive && <span className="text-xs font-normal text-[#B91C1C]">(Inactive)</span>}
                     </div>
-                    <div className="text-xs text-[#7C7073] flex flex-wrap gap-x-1.5">
+                    <div className="text-xs text-ink-muted flex flex-wrap gap-x-1.5">
                       <span>{p.categoryName}</span>
                       {p.size && <><span>·</span><span>{p.size}</span></>}
                       {p.code && <><span>·</span><span className="font-mono">{p.code}</span></>}
                       <span>·</span>
-                      <span className="font-mono font-semibold text-[#6B1228]">{formatINRCompact(p.sellingRate)}/{p.unit}</span>
+                      <span className="font-mono font-semibold text-brand">{formatINRCompact(p.sellingRate)}/{p.unit}</span>
                     </div>
                   </div>
                 </div>
@@ -344,7 +356,7 @@ export function ProductsManageView({
                     type="button"
                     aria-label="Edit product"
                     onClick={() => openEdit(p)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl border border-[#E5DFE0] flex items-center justify-center text-[#1D1618] hover:bg-[#F2EFEF] cursor-pointer"
+                    className="min-h-[38px] min-w-[38px] rounded-xl border border-surface-border flex items-center justify-center text-ink hover:bg-surface-muted cursor-pointer"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -352,7 +364,7 @@ export function ProductsManageView({
                     type="button"
                     aria-label="Rate history"
                     onClick={() => openHistory(p)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl border border-[#E5DFE0] flex items-center justify-center text-[#584E51] hover:bg-[#F2EFEF] cursor-pointer"
+                    className="min-h-[38px] min-w-[38px] rounded-xl border border-surface-border flex items-center justify-center text-ink-secondary hover:bg-surface-muted cursor-pointer"
                   >
                     <Clock className="w-4 h-4" />
                   </button>
@@ -360,15 +372,15 @@ export function ProductsManageView({
                     type="button"
                     aria-label="Toggle active status"
                     onClick={() => handleToggleActive(p)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl border border-[#E5DFE0] flex items-center justify-center text-[#584E51] hover:bg-[#F2EFEF] cursor-pointer"
+                    className="min-h-[38px] min-w-[38px] rounded-xl border border-surface-border flex items-center justify-center text-ink-secondary hover:bg-surface-muted cursor-pointer"
                   >
-                    {p.isActive ? <ToggleRight className="w-5 h-5 text-[#6B1228]" /> : <ToggleLeft className="w-5 h-5" />}
+                    {p.isActive ? <ToggleRight className="w-5 h-5 text-brand" /> : <ToggleLeft className="w-5 h-5" />}
                   </button>
                   <button
                     type="button"
                     aria-label="Delete product"
                     onClick={() => setDeleteTarget(p)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl border border-[#E5DFE0] flex items-center justify-center text-[#8E152B] hover:bg-[#FDF5F7] cursor-pointer"
+                    className="min-h-[38px] min-w-[38px] rounded-xl border border-surface-border flex items-center justify-center text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -382,16 +394,16 @@ export function ProductsManageView({
       {/* Add / Edit Product Modal */}
       {showForm && (
         <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl border border-[#E5DFE0] shadow-xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E5DFE0] flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#1D1618]">{editing ? 'Edit Product' : 'Add New Product'}</h2>
-              <button type="button" onClick={() => setShowForm(false)} className="p-1.5 rounded-lg hover:bg-[#F2EFEF] cursor-pointer">
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-surface-border shadow-xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between">
+              <h2 className="text-lg font-bold text-ink">{editing ? 'Edit Product' : 'Add New Product'}</h2>
+              <button type="button" onClick={() => setShowForm(false)} className="p-1.5 rounded-lg hover:bg-surface-muted cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSave} className="p-5 overflow-y-auto space-y-3.5">
               {editing && (
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-[#FAF8F8] border border-[#E5DFE0]">
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-canvas border border-surface-border">
                   <ProductThumb
                     imageId={editing.imageId}
                     imageUrl={editing.imageUrl}
@@ -410,7 +422,7 @@ export function ProductsManageView({
                     <button
                       type="button"
                       onClick={() => imageInputRef.current?.click()}
-                      className="min-h-[36px] px-3 rounded-lg bg-[#6B1228] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[36px] px-3 rounded-lg bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <ImagePlus className="w-3.5 h-3.5" />
                       {editing.imageId ? 'Replace Image' : 'Upload Image'}
@@ -423,7 +435,7 @@ export function ProductsManageView({
                           setEditing({ ...editing, imageId: '', imageUrl: '' });
                           await onRefresh();
                         }}
-                        className="min-h-[36px] px-3 rounded-lg border border-[#E5DFE0] text-xs font-semibold text-[#8E152B] cursor-pointer"
+                        className="min-h-[36px] px-3 rounded-lg border border-surface-border text-xs font-semibold text-[#B91C1C] cursor-pointer"
                       >
                         Remove
                       </button>
@@ -433,60 +445,60 @@ export function ProductsManageView({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-[#584E51] mb-1">Product Name *</label>
-                <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm" />
+                <label className="block text-xs font-semibold text-ink-secondary mb-1">Product Name *</label>
+                <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm" />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">Category *</label>
-                  <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm">
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">Category *</label>
+                  <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm">
                     {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">Size</label>
-                  <input type="text" value={size} onChange={(e) => setSize(e.target.value)} placeholder="e.g., 25mm / 1 inch" className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm" />
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">Size</label>
+                  <input type="text" value={size} onChange={(e) => setSize(e.target.value)} placeholder="e.g., 25mm / 1 inch" className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm" />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">Brand</label>
-                  <input type="text" value={brand} onChange={(e) => setBrand(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm" />
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">Brand</label>
+                  <input type="text" value={brand} onChange={(e) => setBrand(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">Product Code</label>
-                  <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm font-mono" />
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">Product Code</label>
+                  <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm font-mono" />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">MRP (₹)</label>
-                  <input type="number" min="0" step="0.01" value={mrp} onChange={(e) => setMrp(e.target.value)} className="w-full min-h-[42px] px-2.5 rounded-xl border border-[#E5DFE0] text-sm font-mono tabular-nums" />
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">MRP (₹)</label>
+                  <input type="number" min="0" step="0.01" value={mrp} onChange={(e) => setMrp(e.target.value)} className="w-full min-h-[42px] px-2.5 rounded-xl border border-surface-border text-sm font-mono tabular-nums" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">Purchase (₹)</label>
-                  <input type="number" min="0" step="0.01" value={purchaseRate} onChange={(e) => setPurchaseRate(e.target.value)} className="w-full min-h-[42px] px-2.5 rounded-xl border border-[#E5DFE0] text-sm font-mono tabular-nums" />
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">Purchase (₹)</label>
+                  <input type="number" min="0" step="0.01" value={purchaseRate} onChange={(e) => setPurchaseRate(e.target.value)} className="w-full min-h-[42px] px-2.5 rounded-xl border border-surface-border text-sm font-mono tabular-nums" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#6B1228] mb-1">Selling (₹) *</label>
-                  <input type="number" min="0" step="0.01" required value={sellingRate} onChange={(e) => setSellingRate(e.target.value)} className="w-full min-h-[42px] px-2.5 rounded-xl border border-[#6B1228]/50 text-sm font-mono font-bold tabular-nums" />
+                  <label className="block text-xs font-semibold text-brand mb-1">Selling (₹) *</label>
+                  <input type="number" min="0" step="0.01" required value={sellingRate} onChange={(e) => setSellingRate(e.target.value)} className="w-full min-h-[42px] px-2.5 rounded-xl border border-brand/50 text-sm font-mono font-bold tabular-nums" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#584E51] mb-1">Unit</label>
-                  <select value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full min-h-[42px] px-2 rounded-xl border border-[#E5DFE0] text-sm">
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">Unit</label>
+                  <select value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full min-h-[42px] px-2 rounded-xl border border-surface-border text-sm">
                     {UNIT_OPTIONS.map((u) => <option key={u} value={u}>{u}</option>)}
                   </select>
                 </div>
               </div>
 
               <div className="pt-2 flex gap-3">
-                <button type="button" onClick={() => setShowForm(false)} className="flex-1 min-h-[46px] rounded-xl border border-[#E5DFE0] text-sm font-semibold text-[#1D1618] cursor-pointer">
+                <button type="button" onClick={() => setShowForm(false)} className="flex-1 min-h-[46px] rounded-xl border border-surface-border text-sm font-semibold text-ink cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" disabled={saving} className="flex-1 min-h-[46px] rounded-xl bg-[#6B1228] text-white text-sm font-semibold hover:bg-[#520D1F] cursor-pointer disabled:opacity-60">
+                <button type="submit" disabled={saving} className="flex-1 min-h-[46px] rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark cursor-pointer disabled:opacity-60">
                   {saving ? 'Saving...' : editing ? 'Save Changes' : 'Add Product'}
                 </button>
               </div>
@@ -498,11 +510,11 @@ export function ProductsManageView({
       {/* Bulk Rate Modal */}
       {showBulkModal && (
         <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-2xl border border-[#E5DFE0] shadow-xl p-5 space-y-4">
-            <h3 className="text-lg font-bold text-[#1D1618]">Bulk Edit Selling Rates</h3>
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-surface-border shadow-xl p-5 space-y-4">
+            <h3 className="text-lg font-bold text-ink">Bulk Edit Selling Rates</h3>
             <div>
-              <label className="block text-xs font-semibold text-[#584E51] mb-1">Category</label>
-              <select value={bulkCatId} onChange={(e) => setBulkCatId(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm">
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">Category</label>
+              <select value={bulkCatId} onChange={(e) => setBulkCatId(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm">
                 <option value="all">All Categories ({products.length})</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -512,15 +524,15 @@ export function ProductsManageView({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#584E51] mb-1">Percentage Change (%)</label>
-              <input type="number" step="0.5" value={bulkPercent} onChange={(e) => setBulkPercent(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5DFE0] text-sm font-mono tabular-nums" />
-              <p className="text-[11px] text-[#7C7073] mt-1">Use positive (e.g. 5) to increase or negative (e.g. -3) to decrease.</p>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">Percentage Change (%)</label>
+              <input type="number" step="0.5" value={bulkPercent} onChange={(e) => setBulkPercent(e.target.value)} className="w-full min-h-[42px] px-3 rounded-xl border border-surface-border text-sm font-mono tabular-nums" />
+              <p className="text-[11px] text-ink-muted mt-1">Use positive (e.g. 5) to increase or negative (e.g. -3) to decrease.</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => setShowBulkModal(false)} className="min-h-[44px] rounded-xl border border-[#E5DFE0] text-sm font-semibold cursor-pointer">
+              <button type="button" onClick={() => setShowBulkModal(false)} className="min-h-[44px] rounded-xl border border-surface-border text-sm font-semibold cursor-pointer">
                 Cancel
               </button>
-              <button type="button" disabled={bulkBusy} onClick={handleBulkRateApply} className="min-h-[44px] rounded-xl bg-[#6B1228] text-white text-sm font-semibold cursor-pointer disabled:opacity-60">
+              <button type="button" disabled={bulkBusy} onClick={handleBulkRateApply} className="min-h-[44px] rounded-xl bg-brand text-white text-sm font-semibold cursor-pointer disabled:opacity-60">
                 {bulkBusy ? 'Updating...' : 'Apply'}
               </button>
             </div>
@@ -531,32 +543,32 @@ export function ProductsManageView({
       {/* History Modal */}
       {historyProduct && (
         <div className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-[#E5DFE0] shadow-xl max-h-[80vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E5DFE0] flex items-center justify-between">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-surface-border shadow-xl max-h-[80vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-surface-border flex items-center justify-between">
               <div className="min-w-0">
-                <h3 className="text-base font-bold text-[#1D1618] truncate">Product History</h3>
-                <p className="text-xs text-[#7C7073] truncate">{historyProduct.name}</p>
+                <h3 className="text-base font-bold text-ink truncate">Product History</h3>
+                <p className="text-xs text-ink-muted truncate">{historyProduct.name}</p>
               </div>
-              <button type="button" onClick={() => setHistoryProduct(null)} className="p-1.5 rounded-lg hover:bg-[#F2EFEF] cursor-pointer">
+              <button type="button" onClick={() => setHistoryProduct(null)} className="p-1.5 rounded-lg hover:bg-surface-muted cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-4 overflow-y-auto flex-1 space-y-2.5">
               {historyLoading ? (
-                <p className="text-sm text-[#7C7073] text-center py-6">Loading history...</p>
+                <p className="text-sm text-ink-muted text-center py-6">Loading history...</p>
               ) : historyEntries.length === 0 ? (
-                <p className="text-sm text-[#7C7073] text-center py-6">No rate changes recorded yet.</p>
+                <p className="text-sm text-ink-muted text-center py-6">No rate changes recorded yet.</p>
               ) : (
                 historyEntries.map((h) => (
-                  <div key={h.id} className="rounded-xl bg-[#FAF8F8] border border-[#E5DFE0] p-3 text-xs">
-                    <div className="flex justify-between gap-2 font-semibold text-[#1D1618]">
+                  <div key={h.id} className="rounded-xl bg-canvas border border-surface-border p-3 text-xs">
+                    <div className="flex justify-between gap-2 font-semibold text-ink">
                       <span className="capitalize">{h.field}</span>
-                      <span className="text-[#7C7073]">{h.source}</span>
+                      <span className="text-ink-muted">{h.source}</span>
                     </div>
-                    <div className="font-mono mt-1 text-[#584E51]">
-                      {h.oldValue || '—'} → <span className="font-bold text-[#6B1228]">{h.newValue || '—'}</span>
+                    <div className="font-mono mt-1 text-ink-secondary">
+                      {h.oldValue || '—'} → <span className="font-bold text-brand">{h.newValue || '—'}</span>
                     </div>
-                    <div className="text-[11px] text-[#7C7073] mt-1">
+                    <div className="text-[11px] text-ink-muted mt-1">
                       {h.changedBy} · {h.createdAt?.toDate ? formatDisplayDate(h.createdAt.toDate().toISOString().slice(0, 10)) : 'Recent'}
                     </div>
                   </div>

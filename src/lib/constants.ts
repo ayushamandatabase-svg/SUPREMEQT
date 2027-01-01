@@ -1,4 +1,53 @@
-import type { BusinessSettings } from '../types';
+import type { BrandWorkspace, BusinessSettings } from '../types';
+
+export interface WorkspaceMeta {
+  id: BrandWorkspace;
+  name: string;
+  shortLabel: string;
+  catalogueTitle: string;
+  subtitle: string;
+  primaryHex: string;
+  darkHex: string;
+  lightBgHex: string;
+  borderHex: string;
+  rgb: [number, number, number];
+  rgbLight: [number, number, number];
+}
+
+export const WORKSPACE_META: Record<BrandWorkspace, WorkspaceMeta> = {
+  supreme: {
+    id: 'supreme',
+    name: 'Supreme',
+    shortLabel: 'Supreme',
+    catalogueTitle: 'Supreme Catalogue',
+    subtitle: 'Pipes, Fittings & Water Tanks',
+    primaryHex: '#6B1228',
+    darkHex: '#520D1F',
+    lightBgHex: '#F8E8EC',
+    borderHex: '#EBCAD3',
+    rgb: [107, 18, 40],
+    rgbLight: [248, 232, 236],
+  },
+  apollo: {
+    id: 'apollo',
+    name: 'Apollo',
+    shortLabel: 'Apollo',
+    catalogueTitle: 'Apollo Catalogue',
+    subtitle: 'Separate Apollo Items & Quotes',
+    primaryHex: '#0F3D6E',
+    darkHex: '#0A2C52',
+    lightBgHex: '#E8F1FA',
+    borderHex: '#BFD5EC',
+    rgb: [15, 61, 110],
+    rgbLight: [232, 241, 250],
+  },
+};
+
+export const WORKSPACE_LIST: WorkspaceMeta[] = [WORKSPACE_META.supreme, WORKSPACE_META.apollo];
+
+export function getWorkspaceId(val?: string | null): BrandWorkspace {
+  return val === 'apollo' ? 'apollo' : 'supreme';
+}
 
 export const DEFAULT_CATEGORY_NAMES = [
   'PVC',
@@ -91,6 +140,19 @@ export function safeDocId(prefix: string): string {
 export function formatQuoteNumber(prefix: string, seq: number): string {
   const padded = String(Math.max(1, Math.floor(seq))).padStart(3, '0');
   return `${prefix.replace(/\/+$/, '')}/${padded}`;
+}
+
+export function formatWorkspaceQuoteNumber(
+  prefix: string,
+  seq: number,
+  workspace: BrandWorkspace,
+): string {
+  const cleanPrefix = prefix.replace(/\/+$/, '');
+  const padded = String(Math.max(1, Math.floor(seq))).padStart(3, '0');
+  if (workspace === 'apollo') {
+    return `${cleanPrefix}/APL/${padded}`;
+  }
+  return `${cleanPrefix}/${padded}`;
 }
 
 export function todayIsoDate(): string {
